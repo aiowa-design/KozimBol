@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { useApp } from '../app-context.tsx'
-import { Confirm, Title, Toggle } from '../components/ui.tsx'
+import { Confirm, Icon, Title, Toggle } from '../components/ui.tsx'
 import { aiAvailable, analyzeImage, NotConfigured } from '../lib/api.ts'
 import type { VisionMode } from '../lib/commands.ts'
 
@@ -106,15 +106,14 @@ export function Camera() {
     return () => clearInterval(id)
   }, [auto, analyze])
 
-  const actions: [VisionMode, string][] = [
-    ['describe', t.describe], ['obstacles', t.obstacles], ['text', t.readText],
-    ['front', t.front], ['left', t.left], ['right', t.right],
+  const more: [VisionMode, string][] = [
+    ['describe', t.describe], ['obstacles', t.obstacles], ['text', t.readText], ['left', t.left], ['right', t.right],
   ]
 
   return (
     <>
       <Title>{t.cameraAI}</Title>
-      {ai !== null && <p className={ai ? 'panel font-bold' : 'warning'}>{ai ? t.modeAI : t.aiOff}</p>}
+      {ai === false && <p className="warning">{t.aiOff}</p>}
       {state === 'ask' && (
         <Confirm question={t.askCamera} onAnswer={(yes) => {
           if (yes) void start()
@@ -122,22 +121,29 @@ export function Camera() {
         }} />
       )}
       <video ref={video} playsInline muted aria-label={t.camera}
-        className={state === 'on' ? 'max-h-[45vh] w-full rounded-2xl bg-black object-cover' : 'hidden'} />
-      {state === 'off' && <button type="button" className="btn btn-primary min-h-24" onClick={() => setState('ask')}>{t.cameraStart}</button>}
+        className={state === 'on' ? 'max-h-[40vh] w-full rounded-2xl bg-black object-cover' : 'hidden'} />
+      {(busy || result) && <p role="status" className="panel text-lg font-bold">{busy && !auto ? t.analyzing : result}</p>}
+      {state === 'off' && (
+        <button type="button" className="btn btn-primary min-h-28 !flex-col !text-xl" onClick={() => setState('ask')}>
+          <Icon name="camera" size="2.4rem" />{t.cameraStart}
+        </button>
+      )}
       {state === 'on' && (
         <>
-          <div className="grid grid-cols-2 gap-3">
-            {actions.map(([mode, label], i) => (
-              <button key={mode} type="button" disabled={busy} className={`btn ${i === 0 ? 'btn-primary' : ''}`} onClick={() => void analyze(mode)}>{label}</button>
+          <button type="button" disabled={busy} className="btn btn-primary min-h-16 !text-lg" onClick={() => void analyze('front')}>{t.front}</button>
+          <div role="group" aria-label={t.moreActions} className="flex flex-wrap gap-2">
+            {more.map(([mode, label]) => (
+              <button key={mode} type="button" disabled={busy} className="chip" onClick={() => void analyze(mode)}>{label}</button>
             ))}
           </div>
-          {ai && <Toggle label={t.autoMode} value={auto} onChange={(v) => { setAuto(v); say(v ? t.autoOn : t.autoOff) }} />}
-          <button type="button" className="btn btn-warn" onClick={() => { stop(); say(t.cameraOff) }}>{t.cameraStop}</button>
+          {ai && <div className="group"><Toggle label={t.autoMode} value={auto} onChange={(v) => { setAuto(v); say(v ? t.autoOn : t.autoOff) }} /></div>}
+          <button type="button" className="chip self-start !border-warn" onClick={() => { stop(); say(t.cameraOff) }}>
+            <Icon name="stop" size="1.1rem" />{t.cameraStop}
+          </button>
         </>
       )}
-      {ai === false && <button type="button" className="btn" onClick={() => report(t.demoSample)}>{t.demoButton}</button>}
-      {(busy || result) && <p className="panel text-xl font-bold">{busy && !auto ? t.analyzing : result}</p>}
-      <p className="warning">{t.aiNote}</p>
+      {ai === false && <button type="button" className="chip self-start" onClick={() => report(t.demoSample)}>{t.demoButton}</button>}
+      <p className="note">{t.aiNote}</p>
     </>
   )
 }

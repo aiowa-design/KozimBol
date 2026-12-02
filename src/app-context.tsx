@@ -13,11 +13,17 @@ export type Settings = {
   rate: number
   size: 'normal' | 'large' | 'xlarge'
   contrast: boolean
+  theme: Theme
+  simple: boolean
   vibration: boolean
   phone: string
 }
 
-const DEFAULTS: Settings = { lang: 'kk', voice: true, kkVoice: 'Kore', rate: 1, size: 'normal', contrast: false, vibration: true, phone: '' }
+export type Theme = 'light' | 'dark' | 'yellow' | 'onyellow' | 'blue' | 'max'
+export const THEMES: Theme[] = ['light', 'dark', 'yellow', 'onyellow', 'blue', 'max']
+const THEME_BG: Record<Theme, string> = { light: '#ffffff', dark: '#121a1c', yellow: '#000000', onyellow: '#ffe600', blue: '#0b1f4a', max: '#000000' }
+
+const DEFAULTS: Settings = { lang: 'kk', voice: true, kkVoice: 'Kore', rate: 1, size: 'normal', contrast: false, theme: 'light', simple: false, vibration: true, phone: '' }
 
 function load<V>(key: string, fallback: V): V {
   try {
@@ -42,7 +48,11 @@ export type Intent =
 type Confirm = (answer: boolean) => void
 
 function useAppState() {
-  const [settings, setSettings] = useState<Settings>(() => ({ ...DEFAULTS, ...load('kb-settings', {}) }))
+  const [settings, setSettings] = useState<Settings>(() => {
+    const saved = load<Partial<Settings>>('kb-settings', {})
+    // Старый переключатель «максимальный контраст» превращается в тему.
+    return { ...DEFAULTS, ...saved, theme: saved.theme ?? (saved.contrast ? 'max' : 'light') }
+  })
   const [page, setPage] = useState<Page>(() => pageFromHash())
   const [announcement, setAnnouncement] = useState('')
   const [listening, setListening] = useState(false)
@@ -187,7 +197,7 @@ function useAppState() {
     window.addEventListener('offline', onOffline)
     window.speechSynthesis?.getVoices()
     // Браузер может заблокировать звук до первого нажатия; тогда есть кнопка на главном экране.
-    if (pageFromHash() === 'home') say(dict[settingsRef.current.lang].welcome)
+    if (pageFromHash() === 'home') say(dict[settingsRef.current.lang][settingsRef.current.simple ? 'simpleWelcome' : 'welcome'])
     return () => {
       window.removeEventListener('hashchange', onHash)
       window.removeEventListener('online', onOnline)
@@ -199,7 +209,8 @@ function useAppState() {
     const root = document.documentElement
     root.lang = settings.lang
     root.dataset.size = settings.size
-    root.dataset.contrast = settings.contrast ? 'max' : 'normal'
+    root.dataset.theme = settings.theme
+    document.querySelector('meta[name=theme-color]')?.setAttribute('content', THEME_BG[settings.theme])
   }, [settings])
 
   return useMemo(

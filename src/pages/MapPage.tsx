@@ -139,7 +139,7 @@ export function MapPage() {
 
       <form role="search" className="flex gap-2" onSubmit={(e) => { e.preventDefault(); say(visible.length ? `${t.found}: ${visible.length}. ${describe(visible[0])}` : t.nothing) }}>
         <input type="search" aria-label={t.searchPlaceholder} placeholder={t.searchPlaceholder} value={query} onChange={(e) => setQuery(e.target.value)}
-          className="min-w-0 flex-1 rounded-2xl border-3 border-teal bg-white p-3 text-navy" />
+          className="min-w-0 flex-1 field" />
         <button type="submit" className="btn !w-auto">{t.search}</button>
       </form>
 
@@ -153,35 +153,35 @@ export function MapPage() {
         say(n ? `${q}. ${t.found}: ${n}` : `${q}. ${t.nothing}`)
       })}>{listening ? t.listening : t.voiceSearch}</button>
 
-      <div role="group" aria-label={t.search} className="grid grid-cols-2 gap-2">
+      <div role="group" aria-label={t.search} className="flex flex-wrap gap-2">
         {[null, ...CATEGORY_LIST].map((c) => (
-          <button key={c ?? 'all'} type="button" className="btn !text-base" aria-pressed={category === c} onClick={() => setCategory(c)}>
+          <button key={c ?? 'all'} type="button" className="chip" aria-pressed={category === c} onClick={() => setCategory(c)}>
             {c ? categoryLabel(t, c) : t.all}
           </button>
         ))}
       </div>
 
       <details className="panel">
-        <summary className="cursor-pointer py-2 text-lg font-bold">{t.access}{features.length ? ` (${features.length})` : ''}</summary>
-        <div className="mt-2 grid gap-2">
+        <summary className="cursor-pointer py-1 font-bold">{t.access}{features.length ? ` (${features.length})` : ''}</summary>
+        <div className="group mt-2">
           {FEATURES.map((f) => (
             <Toggle key={f} label={t[f]} value={features.includes(f)}
               onChange={(on) => setFeatures((prev) => (on ? [...prev, f] : prev.filter((x) => x !== f)))} />
           ))}
-          <p>{t.accessNote}</p>
+          <p className="note p-3">{t.accessNote}</p>
         </div>
       </details>
 
       {!position && <p>{t.fromCenter}</p>}
       <TileMap key={recenter} tall={tall} center={destination ?? origin} markers={markers} labels={{ map: t.map, zoomIn: t.zoomIn, zoomOut: t.zoomOut }}
         onSelect={(id) => { const p = visible.find((x) => x.id === id); if (p) select(p) }} />
-      <div className="grid grid-cols-2 gap-2">
-        <button type="button" className="btn !text-base" aria-pressed={tall} onClick={() => setTall((v) => !v)}>{tall ? t.shrink : t.expand}</button>
-        <button type="button" className="btn !text-base" onClick={() => { setDestination(null); setRecenter((n) => n + 1) }}>{t.centerMe}</button>
+      <div className="flex flex-wrap gap-2">
+        <button type="button" className="chip" aria-pressed={tall} onClick={() => setTall((v) => !v)}>{tall ? t.shrink : t.expand}</button>
+        <button type="button" className="chip" onClick={() => { setDestination(null); setRecenter((n) => n + 1) }}>{t.centerMe}</button>
       </div>
 
       {destination && (
-        <div className="panel border-4 border-teal">
+        <div className="panel border-2 border-teal">
           <h2 className="text-xl font-bold">{destination.name[lang]}</h2>
           <p>{categoryLabel(t, destination.category)} · {formatDistance(t, distance(origin, destination))} · {destination.source === 'demo' ? t.demo : 'OpenStreetMap'}</p>
           <p>{destination.features.length ? destination.features.map((f) => t[f]).join(', ') : t.unknownAccess}</p>
@@ -218,7 +218,7 @@ export function MapPage() {
         ))}
       </ul>
       <select aria-label={t.obstacleList} value={kind} onChange={(e) => setKind(e.target.value as ObstacleKind)}
-        className="rounded-2xl border-3 border-teal bg-white p-3 text-navy">
+        className="field">
         {KINDS.map((k) => <option key={k} value={k}>{t[k]}</option>)}
       </select>
       <button type="button" className="btn btn-warn" onClick={async () => {

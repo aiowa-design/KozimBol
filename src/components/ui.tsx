@@ -10,6 +10,10 @@ const PATHS = {
   home: 'M3 11l9-8 9 8 M5 10v11h14V10',
   user: 'M12 4a4 4 0 1 0 .01 0 M4 21c1-5 4-7 8-7s7 2 8 7',
   gear: 'M4 7h16 M4 12h16 M4 17h16 M9 5v4 M15 10v4 M8 15v4',
+  back: 'M15 5l-7 7 7 7',
+  chat: 'M4 5h16v11H9l-5 4z M8 9h8 M8 12h5',
+  chev: 'M9 6l6 6-6 6',
+  stop: 'M7 7h10v10H7z',
 }
 
 export function Icon({ name, size = '1.6rem' }: { name: keyof typeof PATHS; size?: string }) {
@@ -25,14 +29,16 @@ export function Title({ children }: { children: string }) {
   const ref = useRef<HTMLHeadingElement>(null)
   // Фокус на заголовок, чтобы экранный диктор сообщил о смене экрана.
   useEffect(() => ref.current?.focus(), [])
-  return <h1 ref={ref} tabIndex={-1} className="text-2xl font-extrabold focus:outline-none">{children}</h1>
+  return <h1 ref={ref} tabIndex={-1} className="text-xl font-extrabold focus:outline-none">{children}</h1>
 }
 
 export function Toggle({ label, value, onChange }: { label: string; value: boolean; onChange: (v: boolean) => void }) {
   const { t } = useApp()
   return (
-    <button type="button" className="btn" aria-pressed={value} onClick={() => onChange(!value)}>
-      {value ? '✓ ' : ''}{label}<span className="sr-only">: {value ? t.on : t.off}</span>
+    <button type="button" role="switch" aria-checked={value} className="row" onClick={() => onChange(!value)}>
+      <span className="min-w-0 flex-1 text-left">{label}</span>
+      <span aria-hidden="true" className={`switch ${value ? 'switch-on' : ''}`}><span /></span>
+      <span className="sr-only">: {value ? t.on : t.off}</span>
     </button>
   )
 }
@@ -68,8 +74,8 @@ export function Confirm({ question, onAnswer }: { question: string; onAnswer: (y
     }
   }, [question])
   return (
-    <div role="alertdialog" aria-label={question} className="panel border-4 border-teal">
-      <p className="mb-3 text-xl font-bold">{question}</p>
+    <div role="alertdialog" aria-label={question} className="panel border-2 border-teal">
+      <p className="mb-3 text-lg font-bold">{question}</p>
       <div className="grid grid-cols-2 gap-3">
         <button type="button" className="btn btn-primary" onClick={() => confirmRef.current?.(true)}>{t.yes}</button>
         <button type="button" className="btn" onClick={() => confirmRef.current?.(false)}>{t.no}</button>
