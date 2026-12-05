@@ -1,14 +1,17 @@
 // Запись одной фразы с микрофона в WAV 16 кГц. Запись останавливается сама после паузы в речи.
 // WAV понимают все модели и браузеры, в отличие от webm/mp4, которые пишет MediaRecorder.
+import { audio } from './native.ts'
 
 export type RecordOptions = { maxMs?: number; silenceMs?: number; noSpeechMs?: number; signal?: AbortSignal }
 
 export class NoSpeech extends Error {}
 
 export async function recordPhrase({ maxMs = 8000, silenceMs = 1200, noSpeechMs = 5000, signal }: RecordOptions = {}): Promise<string> {
+  // Контекст берём до первого await: на iPhone он должен быть создан в момент касания.
+  const ctx = audio()
+  if (!ctx) throw new Error('no audio')
   const stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, channelCount: 1 } })
-  const Ctx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext
-  const ctx = new Ctx()
+  if (ctx.state !== 'running') await ctx.resume().catch(() => {})
   try {
     const source = ctx.createMediaStreamSource(stream)
     const node = ctx.createScriptProcessor(4096, 1, 1)
@@ -29,23 +32,26 @@ export async function recordPhrase({ maxMs = 8000, silenceMs = 1200, noSpeechMs 
         const now = performance.now()
         // Порог речи подстраивается под фоновый шум первых долей секунды.
         if (now - started < 300) noise = Math.max(noise, rms * 1.5)
-        if (rms > Math.max(0.02, noise * 2.5)) {
+        // На iPhone уровень микрофона тише, поэтому порог низкий и подстраивается под шум.
+        if (rms > Math.max(0.008, noise * 2.5)) {
           lastVoice = now
           spokeAt ||= now
         }
         if (now - started > maxMs) finish()
         else if (spokeAt && now - lastVoice > silenceMs) finish()
-        else if (!spokeAt && now - started > noSpeechMs) reject(new NoSpeech())
+        // Тишину не считаем ошибкой: отправляем запись, а модель сама скажет, была ли речь.
+        else if (!spokeAt && now - started > noSpeechMs) finish()
       }
       source.connect(node)
       node.connect(ctx.destination)
     })
+    node.onaudioprocess = null
     node.disconnect()
     source.disconnect()
+    if (!chunks.length) throw new NoSpeech()
     return toWavDataUrl(chunks, ctx.sampleRate)
   } finally {
     stream.getTracks().forEach((x) => x.stop())
-    void ctx.close()
   }
 }
 

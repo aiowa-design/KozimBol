@@ -20,7 +20,8 @@ export const plugin = <K extends keyof Plugins>(name: K): Plugins[K] => {
 
 // ---------- Звуковые сигналы ----------
 let ctx: AudioContext | null = null
-function audio() {
+/** Общий AudioContext: создаётся и «будится» при касании, иначе iPhone не даёт ни звука, ни записи. */
+export function audio() {
   try {
     ctx ??= new (window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext)()
     if (ctx.state === 'suspended') void ctx.resume()
