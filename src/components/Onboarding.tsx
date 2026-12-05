@@ -4,7 +4,7 @@ import { parseModeAnswer } from '../lib/commands.ts'
 import { beep } from '../lib/native.ts'
 import { browserRecognition, cancelListening, listen, stopSpeaking } from '../lib/speech.ts'
 
-type Step = 'tap' | 'ask' | 1 | 2 | 'heard' | 3 | 4 | 5
+type Step = 'tap' | 'ask' | 1 | 2 | 'heard' | 'missed' | 'gaveUp' | 3 | 4 | 5
 
 /** Первый запуск: одно касание (браузер не даёт говорить раньше), вопрос о режиме и пошаговое обучение. */
 export function Onboarding() {
@@ -56,9 +56,17 @@ export function Onboarding() {
         setStep(2)
         return say(settings.simple ? t.tut2voice : t.tut2screen)
       case 2:
-        // Пробуем микрофон: любое услышанное слово — успех.
-        return hear(() => { setStep('heard'); say(t.heardYou) }, () => { setStep('heard'); say(`${t.notHeard} ${t.tut3}`) })
+      case 'missed':
+        // Пробуем микрофон: любое услышанное слово — успех. Если не услышали — даём ещё одну попытку.
+        return hear(
+          () => { setStep('heard'); say(t.heardYou) },
+          () => {
+            if (step === 'missed') { setStep('gaveUp'); say(t.micRetryFailed) }
+            else { setStep('missed'); say(t.micRetry) }
+          },
+        )
       case 'heard':
+      case 'gaveUp':
         setStep(3)
         return say(t.tut3)
       case 3:
@@ -74,7 +82,7 @@ export function Onboarding() {
 
   const text: Record<Step, string> = {
     tap: t.tapAnywhere, ask: t.askMode, 1: t.tut1, 2: settings.simple ? t.tut2voice : t.tut2screen,
-    heard: t.heardYou, 3: t.tut3, 4: t.tut4, 5: t.tut5,
+    heard: t.heardYou, missed: t.micRetry, gaveUp: t.micRetryFailed, 3: t.tut3, 4: t.tut4, 5: t.tut5,
   }
 
   return (

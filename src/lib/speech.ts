@@ -1,6 +1,6 @@
 import type { Lang } from '../i18n.ts'
 import { transcribe } from './api.ts'
-import { beep, plugin } from './native.ts'
+import { audio, beep, plugin } from './native.ts'
 import { NoSpeech, recordPhrase } from './recorder.ts'
 
 const synth = () => (typeof window !== 'undefined' && 'speechSynthesis' in window ? window.speechSynthesis : null)
@@ -191,6 +191,7 @@ function listenCloud(lang: Lang, onText: (t: string) => void, onError: (e: Liste
   stopSpeaking()
   const ctrl = new AbortController()
   recording = ctrl
+  audio() // будим звук в момент касания (iPhone)
   beep('listen')
   void (async () => {
     try {
