@@ -5,7 +5,13 @@ import type { Point } from './geo.ts'
 
 export class NotConfigured extends Error {}
 
-export class HttpStatus extends Error { constructor(public status: number) { super(`HTTP ${status}`) } }
+export class HttpStatus extends Error {
+  status: number
+  constructor(status: number) {
+    super(`HTTP ${status}`)
+    this.status = status
+  }
+}
 
 async function post<T>(url: string, body: unknown, timeout = 30000): Promise<T> {
   const res = await fetch(url, {
