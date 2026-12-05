@@ -26,7 +26,7 @@ export function App() {
 
   return (
     <div className="mx-auto min-h-dvh max-w-xl">
-      <header className="sticky top-0 z-10 flex items-center justify-between gap-2 bg-bg px-3 py-2">
+      <header className="sticky top-0 z-10 flex items-center justify-between gap-2 bg-bg px-3 pb-2" style={{ paddingTop: 'max(.5rem, env(safe-area-inset-top))' }}>
         {settingsOpen || (voiceMode && page !== 'home') ? (
           settingsOpen ? (
             <button type="button" className="chip !border-0 !px-1" onClick={() => { say(t.back); history.length > 1 ? history.back() : go('home') }}>

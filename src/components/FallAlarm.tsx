@@ -94,7 +94,7 @@ export function FallAlarm() {
 
   if (state === 'idle') return null
   return (
-    <div role="alertdialog" aria-modal="true" aria-label={t.fallTitle} className="fixed inset-0 z-[60] flex flex-col gap-3 bg-bg p-3">
+    <div role="alertdialog" aria-modal="true" aria-label={t.fallTitle} className="fixed inset-0 z-[60] flex flex-col gap-3 bg-bg p-3" style={{ paddingTop: 'max(.75rem, env(safe-area-inset-top))', paddingBottom: 'max(.75rem, env(safe-area-inset-bottom))' }}>
       {state === 'count' ? (
         <button type="button" className="btn btn-warn flex-1 !flex-col !text-3xl" onClick={cancel}>
           <span>{t.fallTitle}</span>

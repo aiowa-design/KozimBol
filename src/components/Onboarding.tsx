@@ -86,9 +86,9 @@ export function Onboarding() {
   }
 
   return (
-    <div role="dialog" aria-modal="true" aria-label="KozimBol" className="fixed inset-0 z-50 flex flex-col bg-bg">
+    <div role="dialog" aria-modal="true" aria-label="KozimBol" className="fixed inset-0 z-50 flex flex-col bg-bg" style={{ paddingTop: 'env(safe-area-inset-top)', paddingBottom: 'env(safe-area-inset-bottom)' }}>
       {step !== 'tap' && step !== 'ask' && (
-        <button type="button" className="chip absolute right-3 top-3 z-10" onClick={finish}>{t.tutSkip}</button>
+        <button type="button" className="chip absolute right-3 z-10" style={{ top: 'calc(env(safe-area-inset-top) + .75rem)' }} onClick={finish}>{t.tutSkip}</button>
       )}
       {step === 'ask' ? (
         <div className="flex flex-1 flex-col gap-3 p-3">
