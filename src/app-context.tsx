@@ -5,6 +5,8 @@ import { browserRecognition, cancelListening, hasKazakhVoice, listen, speakText,
 import { health, NotConfigured, understand, type Health } from './lib/api.ts'
 import { currentPosition, DEMO_CENTER, type Point } from './lib/geo.ts'
 import { vibratePattern } from './lib/native.ts'
+import { deleteCloud, readCloud, signIn, signOutCloud, watchUser, writeCloud, type CloudUser } from './lib/cloud.ts'
+import { mergeCloud, pickSynced } from './lib/sync.ts'
 import { DEMO_PLACES, type Obstacle, type Place } from './data/places.ts'
 
 export type Settings = {
@@ -85,6 +87,8 @@ function useAppState() {
   serverRef.current = server
   const myPlacesRef = useRef(myPlaces)
   myPlacesRef.current = myPlaces
+  const [cloudUser, setCloudUser] = useState<CloudUser | null>(null)
+  const cloudReady = useRef(false) // запись в аккаунт — только после первого чтения, чтобы не затереть данные
 
   const t: T = dict[settings.lang]
   const settingsRef = useRef(settings)
@@ -157,6 +161,43 @@ function useAppState() {
     if (name) return list.find((m) => m.name.toLowerCase() === name.toLowerCase())
     return list.find((m) => m.kind === kind)
   }
+
+  // ---------- Аккаунт ----------
+  const pullCloud = useCallback(async (user: CloudUser) => {
+    cloudReady.current = false
+    const cloud = await readCloud(user.uid)
+    const merged = mergeCloud(settingsRef.current, myPlacesRef.current, cloud)
+    settingsRef.current = merged.settings
+    setSettings(merged.settings)
+    save('kb-settings', merged.settings)
+    saveMyPlaces(merged.places as MyPlace[])
+    await writeCloud(user.uid, { settings: pickSynced(merged.settings), places: merged.places })
+    cloudReady.current = true
+  }, [saveMyPlaces])
+
+  useEffect(() => watchUser((u) => {
+    setCloudUser(u)
+    if (u) void pullCloud(u).catch(() => {})
+    else cloudReady.current = false
+  }), [pullCloud])
+
+  const login = useCallback(async () => {
+    const u = await signIn()
+    setCloudUser(u)
+    await pullCloud(u)
+    return u
+  }, [pullCloud])
+  const logout = useCallback(async () => {
+    cloudReady.current = false
+    await signOutCloud()
+    setCloudUser(null)
+  }, [])
+  const eraseCloud = useCallback(async () => {
+    if (!cloudUser) return
+    cloudReady.current = false
+    await deleteCloud(cloudUser.uid)
+    setCloudUser(null)
+  }, [cloudUser])
 
   const clearReports = useCallback(() => {
     setReports([])
@@ -306,6 +347,16 @@ function useAppState() {
     }
   }, [say])
 
+  // Изменения настроек и мест сохраняются в аккаунт с небольшой задержкой.
+  const syncedJson = JSON.stringify(pickSynced(settings))
+  useEffect(() => {
+    if (!cloudUser || !cloudReady.current) return
+    const id = setTimeout(() => {
+      void writeCloud(cloudUser.uid, { settings: pickSynced(settingsRef.current), places: myPlacesRef.current }).catch(() => {})
+    }, 1500)
+    return () => clearTimeout(id)
+  }, [syncedJson, myPlaces, cloudUser])
+
   useEffect(() => {
     const root = document.documentElement
     root.lang = settings.lang
@@ -321,10 +372,11 @@ function useAppState() {
       places, setPlaces, position, setPosition, origin: position ?? DEMO_CENTER,
       destination, setDestination, reports, addReport, clearReports,
       myPlaces, savePlace, removePlace, server, lastVision,
+      cloudUser, login, logout, eraseCloud,
     }),
     [settings, update, t, setLang, page, go, say, vibrate, announcement, online, listening, startListening,
       stopListening, handleText, intent, places, position, destination, reports, addReport, clearReports,
-      myPlaces, savePlace, removePlace, server],
+      myPlaces, savePlace, removePlace, server, cloudUser, login, logout, eraseCloud],
   )
 }
 
