@@ -60,7 +60,21 @@ async function cloudAudio(text: string, voice: string): Promise<string> {
 }
 
 /** Казахская речь — через серверный синтез; если он недоступен, голосом устройства. */
-export function speakText(text: string, lang: Lang, rate: number, voice: string, onEnd?: () => void) {
+/** Текст для озвучки: убираем скобки, кавычки, слэши и значки, чтобы голос не читал их вслух. */
+export function forSpeech(text: string): string {
+  return text
+    .replace(/\s*\/\s*/g, ', ') // «Жұмыс / оқу» → «Жұмыс, оқу»
+    .replace(/[\\«»„“”"'`()[\]{}<>*_#|~^]/g, ' ')
+    .replace(/[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}\u{FE0F}]/gu, ' ')
+    .replace(/…/g, '.')
+    .replace(/\s+([,.!?:;])/g, '$1')
+    .replace(/,\s*,/g, ',')
+    .replace(/\s{2,}/g, ' ')
+    .trim()
+}
+
+export function speakText(raw: string, lang: Lang, rate: number, voice: string, onEnd?: () => void) {
+  const text = forSpeech(raw)
   stopSpeaking()
   const mine = token
   if (lang !== 'kk' || voice === 'device' || !navigator.onLine || Date.now() < cloudPausedUntil) {
