@@ -1,0 +1,12 @@
+{
+  "appId": "kz.nada.kozimbol",
+  "appName": "KozimBol",
+  "webDir": "www",
+  "server": {
+    "url": "https://kozimbol.onrender.com",
+    "cleartext": false
+  },
+  "android": {
+    "allowMixedContent": false
+  }
+}

@@ -7,15 +7,15 @@ export function Home() {
     return (
       <>
         <Title>{t.slogan}</Title>
-        <button type="button" aria-pressed={listening} className="btn btn-primary min-h-[30vh] !flex-col !text-3xl"
+        <button type="button" aria-pressed={listening} className="btn btn-primary min-h-[38vh] !flex-col !text-3xl"
           onClick={() => (listening ? stopListening() : startListening())}>
           <Icon name="mic" size="4rem" />{listening ? t.listening : t.speak}
         </button>
-        <button type="button" className="btn min-h-[30vh] !flex-col !border-4 !text-3xl"
+        <button type="button" className="btn min-h-[38vh] !flex-col !border-4 !text-3xl"
           onClick={() => { setIntent({ type: 'vision', mode: 'front' }); go('camera') }}>
           <Icon name="camera" size="4rem" />{t.front}
         </button>
-        <button type="button" className="chip self-start" onClick={() => say(t.simpleWelcome)}>{t.howTo}</button>
+        <button type="button" className="chip self-start" onClick={() => say(`${t.modeVoiceHint} ${t.help}`)}>{t.howTo}</button>
       </>
     )
   }

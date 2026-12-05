@@ -11,7 +11,7 @@ export type Place = Point & {
   name: { kk: string; ru: string }
   /** Только положительные сведения; отсутствие = «неизвестно». */
   features: Feature[]
-  source: 'demo' | 'osm'
+  source: 'demo' | 'osm' | 'mine'
   address?: string
   hours?: string
   phone?: string

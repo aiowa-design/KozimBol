@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { useApp } from '../app-context.tsx'
+import { myPlaceToPlace, useApp } from '../app-context.tsx'
 import { Confirm, Title, Toggle } from '../components/ui.tsx'
 import { TileMap, type Marker } from '../components/TileMap.tsx'
 import { CATEGORY_LIST, DEMO_OBSTACLES, DEMO_PLACES, FEATURES, type Feature, type ObstacleKind, type Place } from '../data/places.ts'
@@ -31,6 +31,17 @@ export function MapPage() {
   const isDemo = places === DEMO_PLACES
   const [tall, setTall] = useState(false)
   const [recenter, setRecenter] = useState(0)
+  const [customName, setCustomName] = useState('')
+  const { myPlaces, savePlace, removePlace } = app
+  const voiceMode = app.settings.simple
+  const save = async (k: 'home' | 'work' | 'clinic' | 'custom') => {
+    if (k === 'custom' && !customName.trim()) return say(t.customName)
+    try {
+      const label = await savePlace(k, customName)
+      setCustomName('')
+      say(`${label}: ${t.placeSaved}.`)
+    } catch { say(t.geoError) }
+  }
 
   // Демо-препятствия показываются только вместе с демо-местами.
   const obstacles = useMemo(() => [...(isDemo ? DEMO_OBSTACLES : []), ...reports], [isDemo, reports])
@@ -135,6 +146,35 @@ export function MapPage() {
       {asking
         ? <Confirm question={t.askGeo} onAnswer={(yes) => (yes ? void locate() : decline())} />
         : <button type="button" className="btn btn-primary" disabled={loading} onClick={() => setAsking(true)}>{loading ? t.loading : t.myLocation}</button>}
+      <section aria-label={t.myPlaces} className="group">
+        <h2 className="px-4 pt-3 font-bold">{t.myPlaces}</h2>
+        {myPlaces.length ? (
+          <ul>
+            {myPlaces.map((m) => (
+              <li key={m.id} className="flex items-center gap-2 border-b border-line px-3 py-2">
+                <button type="button" className="btn btn-primary min-w-0 flex-1 !justify-start !text-left"
+                  onClick={() => { setDestination(myPlaceToPlace(m)); say(m.name); go('navigation') }}>
+                  {m.name} · {formatDistance(t, distance(origin, m))}
+                </button>
+                <button type="button" className="chip" aria-label={`${t.deletePlace}: ${m.name}`} onClick={() => { removePlace(m.id); say(t.placeDeleted) }}>{t.deletePlace}</button>
+              </li>
+            ))}
+          </ul>
+        ) : <p className="note px-4">{t.noPlaces}</p>}
+        <p className="px-4 pt-2 font-semibold">{t.saveHere}</p>
+        <div className="seg">
+          {(['home', 'work', 'clinic'] as const).map((k) => (
+            <button key={k} type="button" className="chip" onClick={() => void save(k)}>{t[`pk_${k}`]}</button>
+          ))}
+        </div>
+        <form className="flex gap-2 px-3 pb-3" onSubmit={(e) => { e.preventDefault(); void save('custom') }}>
+          <input aria-label={t.customName} placeholder={t.customName} value={customName} maxLength={40}
+            onChange={(e) => setCustomName(e.target.value)} className="field min-w-0 flex-1" />
+          <button type="submit" className="chip">{t.saveHere}</button>
+        </form>
+      </section>
+
+      {!voiceMode && <>
       <button type="button" className="btn" disabled={loading} onClick={() => void loadReal()}>{t.loadOsm}</button>
 
       <form role="search" className="flex gap-2" onSubmit={(e) => { e.preventDefault(); say(visible.length ? `${t.found}: ${visible.length}. ${describe(visible[0])}` : t.nothing) }}>
@@ -179,6 +219,7 @@ export function MapPage() {
         <button type="button" className="chip" aria-pressed={tall} onClick={() => setTall((v) => !v)}>{tall ? t.shrink : t.expand}</button>
         <button type="button" className="chip" onClick={() => { setDestination(null); setRecenter((n) => n + 1) }}>{t.centerMe}</button>
       </div>
+      </>}
 
       {destination && (
         <div className="panel border-2 border-teal">

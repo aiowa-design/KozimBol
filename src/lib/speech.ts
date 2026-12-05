@@ -1,4 +1,7 @@
 import type { Lang } from '../i18n.ts'
+import { transcribe } from './api.ts'
+import { beep, plugin } from './native.ts'
+import { NoSpeech, recordPhrase } from './recorder.ts'
 
 const synth = () => (typeof window !== 'undefined' && 'speechSynthesis' in window ? window.speechSynthesis : null)
 
@@ -36,6 +39,7 @@ export function stopSpeaking() {
   token++
   synth()?.cancel()
   player?.pause()
+  void plugin('TextToSpeech')?.stop().catch(() => {})
 }
 
 async function cloudAudio(text: string, voice: string): Promise<string> {
@@ -88,6 +92,13 @@ export function speakText(text: string, lang: Lang, rate: number, voice: string,
 
 function speakOnDevice(text: string, lang: Lang, rate: number, onEnd?: () => void) {
   const s = synth()
+  const nativeTts = plugin('TextToSpeech')
+  if (!s && nativeTts) {
+    // В приложении Android нет speechSynthesis — говорим системным голосом через плагин.
+    const mine = token
+    void nativeTts.speak({ text, lang: lang === 'kk' ? 'kk-KZ' : 'ru-RU', rate }).catch(() => {}).finally(() => mine === token && onEnd?.())
+    return
+  }
   if (!s) return onEnd?.()
   const mine = token
   const voice = findVoice(lang)
@@ -128,11 +139,15 @@ const recognitionClass = (): (new () => Recognition) | undefined => {
 }
 
 let active: Recognition | null = null
+let recording: AbortController | null = null
 
-export type ListenError = 'unsupported' | 'denied' | 'nothing'
+export type ListenError = 'unsupported' | 'denied' | 'nothing' | 'failed'
+export const browserRecognition = () => Boolean(recognitionClass())
 
-export function listen(lang: Lang, onText: (t: string) => void, onError: (e: ListenError) => void, onEnd: () => void) {
+/** Распознавание фразы. cloud — запись и распознавание через сервер (Gemini), одинаково на всех телефонах. */
+export function listen(lang: Lang, onText: (t: string) => void, onError: (e: ListenError) => void, onEnd: () => void, cloud = false) {
   const Cls = recognitionClass()
+  if (cloud) return listenCloud(lang, onText, onError, onEnd, Boolean(Cls))
   if (!Cls) {
     onError('unsupported')
     onEnd()
@@ -140,6 +155,7 @@ export function listen(lang: Lang, onText: (t: string) => void, onError: (e: Lis
   }
   cancelListening()
   stopSpeaking() // микрофон не должен слышать собственный голос приложения
+  beep('listen')
   const rec = new Cls()
   rec.lang = lang === 'kk' ? 'kk-KZ' : 'ru-RU'
   rec.interimResults = false
@@ -170,8 +186,47 @@ export function listen(lang: Lang, onText: (t: string) => void, onError: (e: Lis
   }
 }
 
+function listenCloud(lang: Lang, onText: (t: string) => void, onError: (e: ListenError) => void, onEnd: () => void, canFallback: boolean) {
+  cancelListening()
+  stopSpeaking()
+  const ctrl = new AbortController()
+  recording = ctrl
+  beep('listen')
+  void (async () => {
+    try {
+      // Короткая пауза, чтобы сигнал «слушаю» не попал в запись.
+      await new Promise((r) => setTimeout(r, 250))
+      const audio = await recordPhrase({ signal: ctrl.signal })
+      if (ctrl.signal.aborted) return
+      beep('heard')
+      const { text } = await transcribe(audio, lang)
+      if (ctrl.signal.aborted) return
+      if (text.trim()) onText(text.trim())
+      else onError('nothing')
+    } catch (e) {
+      if (ctrl.signal.aborted) return
+      const name = (e as Error)?.name
+      if (name === 'NotAllowedError' || name === 'SecurityError') onError('denied')
+      else if (e instanceof NoSpeech) onError('nothing')
+      else if (name === 'NotFoundError') onError('unsupported')
+      else if (canFallback) {
+        // Сервер недоступен — пробуем распознавание браузера.
+        recording = null
+        return listen(lang, onText, onError, onEnd, false)
+      } else onError('failed')
+    } finally {
+      if (recording === ctrl) {
+        recording = null
+        onEnd()
+      }
+    }
+  })()
+}
+
 export function cancelListening() {
   const rec = active
   active = null
   rec?.abort()
+  recording?.abort()
+  recording = null
 }

@@ -1,0 +1,81 @@
+// Запись одной фразы с микрофона в WAV 16 кГц. Запись останавливается сама после паузы в речи.
+// WAV понимают все модели и браузеры, в отличие от webm/mp4, которые пишет MediaRecorder.
+
+export type RecordOptions = { maxMs?: number; silenceMs?: number; noSpeechMs?: number; signal?: AbortSignal }
+
+export class NoSpeech extends Error {}
+
+export async function recordPhrase({ maxMs = 8000, silenceMs = 1200, noSpeechMs = 5000, signal }: RecordOptions = {}): Promise<string> {
+  const stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, channelCount: 1 } })
+  const Ctx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext
+  const ctx = new Ctx()
+  try {
+    const source = ctx.createMediaStreamSource(stream)
+    const node = ctx.createScriptProcessor(4096, 1, 1)
+    const chunks: Float32Array[] = []
+    const started = performance.now()
+    let spokeAt = 0
+    let lastVoice = 0
+    let noise = 0.01
+    await new Promise<void>((resolve, reject) => {
+      const finish = () => resolve()
+      signal?.addEventListener('abort', () => reject(new DOMException('aborted', 'AbortError')))
+      node.onaudioprocess = (e) => {
+        const data = new Float32Array(e.inputBuffer.getChannelData(0))
+        chunks.push(data)
+        let sum = 0
+        for (const v of data) sum += v * v
+        const rms = Math.sqrt(sum / data.length)
+        const now = performance.now()
+        // Порог речи подстраивается под фоновый шум первых долей секунды.
+        if (now - started < 300) noise = Math.max(noise, rms * 1.5)
+        if (rms > Math.max(0.02, noise * 2.5)) {
+          lastVoice = now
+          spokeAt ||= now
+        }
+        if (now - started > maxMs) finish()
+        else if (spokeAt && now - lastVoice > silenceMs) finish()
+        else if (!spokeAt && now - started > noSpeechMs) reject(new NoSpeech())
+      }
+      source.connect(node)
+      node.connect(ctx.destination)
+    })
+    node.disconnect()
+    source.disconnect()
+    return toWavDataUrl(chunks, ctx.sampleRate)
+  } finally {
+    stream.getTracks().forEach((x) => x.stop())
+    void ctx.close()
+  }
+}
+
+export function toWavDataUrl(chunks: Float32Array[], rate: number, target = 16000): string {
+  const total = chunks.reduce((n, c) => n + c.length, 0)
+  const ratio = rate / target
+  const length = Math.floor(total / ratio)
+  const pcm = new Int16Array(length)
+  // Простое понижение частоты с усреднением.
+  const all = new Float32Array(total)
+  let off = 0
+  for (const c of chunks) { all.set(c, off); off += c.length }
+  for (let i = 0; i < length; i++) {
+    const from = Math.floor(i * ratio)
+    const to = Math.min(total, Math.floor((i + 1) * ratio))
+    let s = 0
+    for (let j = from; j < to; j++) s += all[j]
+    const v = Math.max(-1, Math.min(1, s / Math.max(1, to - from)))
+    pcm[i] = v < 0 ? v * 0x8000 : v * 0x7fff
+  }
+  const buf = new ArrayBuffer(44 + pcm.byteLength)
+  const dv = new DataView(buf)
+  const str = (o: number, s: string) => { for (let i = 0; i < s.length; i++) dv.setUint8(o + i, s.charCodeAt(i)) }
+  str(0, 'RIFF'); dv.setUint32(4, 36 + pcm.byteLength, true); str(8, 'WAVEfmt ')
+  dv.setUint32(16, 16, true); dv.setUint16(20, 1, true); dv.setUint16(22, 1, true)
+  dv.setUint32(24, target, true); dv.setUint32(28, target * 2, true); dv.setUint16(32, 2, true); dv.setUint16(34, 16, true)
+  str(36, 'data'); dv.setUint32(40, pcm.byteLength, true)
+  new Int16Array(buf, 44).set(pcm)
+  const bytes = new Uint8Array(buf)
+  let bin = ''
+  for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode(...bytes.subarray(i, i + 0x8000))
+  return `data:audio/wav;base64,${btoa(bin)}`
+}

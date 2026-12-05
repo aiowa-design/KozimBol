@@ -10,7 +10,7 @@ export function Navigation() {
   const { t, lang, say, vibrate, go, destination, reports, origin, position, setPosition } = useApp()
   const [mode, setMode] = useState<'idle' | 'ask' | 'loading' | 'live' | 'demo'>(
     // Если реальный пункт уже выбран, сразу предлагаем начать маршрут голосом.
-    destination?.source === 'osm' ? 'ask' : 'idle',
+    destination && destination.source !== 'demo' ? 'ask' : 'idle',
   )
   const [route, setRoute] = useState<Route | null>(null)
   const [message, setMessage] = useState('')
@@ -136,7 +136,7 @@ export function Navigation() {
       {mode === 'ask' && <Confirm question={t.askGeo} onAnswer={(yes) => (yes ? void startLive() : setMode('idle'))} />}
       {mode === 'idle' && (
         <>
-          {destination?.source === 'osm' && <button type="button" className="btn btn-primary min-h-24" onClick={() => setMode('ask')}>{t.startLive}</button>}
+          {destination && destination.source !== 'demo' && <button type="button" className="btn btn-primary min-h-24" onClick={() => setMode('ask')}>{t.startLive}</button>}
           <button type="button" className="btn" onClick={() => go('map')}>{t.openMap}</button>
           <button type="button" className="btn" onClick={startDemo}>{t.startDemo}</button>
         </>

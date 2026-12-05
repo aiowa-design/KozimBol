@@ -1,0 +1,10 @@
+{
+  "name": "kozimbol-mobile",
+  "version": "0.6.0",
+  "private": true,
+  "description": "KozimBol телефон қосымшасы (Capacitor). Сайттың өзі Render-де; мұнда тек қосымша қабығы.",
+  "scripts": {
+    "sync": "npx cap sync",
+    "android": "npx cap open android"
+  }
+}

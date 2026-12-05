@@ -45,7 +45,9 @@ export function Toggle({ label, value, onChange }: { label: string; value: boole
 
 /** Голосовое подтверждение: вопрос звучит вслух, ответить можно голосом или кнопкой. */
 export function Confirm({ question, onAnswer }: { question: string; onAnswer: (yes: boolean) => void }) {
-  const { t, say, confirmRef, startListening, stopListening } = useApp()
+  const { t, say, confirmRef, startListening, stopListening, server } = useApp()
+  const cloud = useRef(false)
+  cloud.current = Boolean(server?.stt)
   const answer = useRef(onAnswer)
   answer.current = onAnswer
   useEffect(() => {
@@ -59,7 +61,7 @@ export function Confirm({ question, onAnswer }: { question: string; onAnswer: (y
     }
     confirmRef.current = done
     say(question, () => {
-      const speechInput = 'SpeechRecognition' in window || 'webkitSpeechRecognition' in window
+      const speechInput = 'SpeechRecognition' in window || 'webkitSpeechRecognition' in window || cloud.current
       if (alive && speechInput) {
         startListening((raw) => {
           const c = parseCommand(raw).type
