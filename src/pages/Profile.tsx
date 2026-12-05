@@ -5,7 +5,9 @@ import { sendAlert, telegramInfo, telegramLink } from '../lib/api.ts'
 import { requestMotionPermission } from '../lib/fall.ts'
 
 export function Profile() {
-  const { t, settings, update, setLang, say, server } = useApp()
+  const { t, settings, update, setLang, say, server, cloudUser, login, logout, eraseCloud } = useApp()
+  const [confirmErase, setConfirmErase] = useState(false)
+  const [busy, setBusy] = useState(false)
   const [tg, setTg] = useState<{ bot: string; code: string } | null>(null)
   const change = (patch: Partial<Settings>) => { update(patch); say(t.saved) }
   const phone = settings.phone.replace(/[^\d+]/g, '')
@@ -31,6 +33,32 @@ export function Profile() {
   return (
     <>
       <Title>{t.settings}</Title>
+
+      {section(t.account, <div className="grid gap-2 p-3">
+        {cloudUser ? (
+          <>
+            <p className="font-semibold">{t.signedIn}: {cloudUser.name || cloudUser.email}</p>
+            {cloudUser.email && <p className="note">{cloudUser.email}</p>}
+            <div className="flex flex-wrap gap-2">
+              <button type="button" className="chip" onClick={async () => { await logout().catch(() => {}); say(t.signedOut) }}>{t.signOut}</button>
+              {!confirmErase
+                ? <button type="button" className="chip" onClick={() => setConfirmErase(true)}>{t.deleteData}</button>
+                : <button type="button" className="chip !border-warn bg-warn text-on-warn" onClick={async () => {
+                    setConfirmErase(false)
+                    try { await eraseCloud(); say(t.cloudDeleted) } catch { say(t.loginError) }
+                  }}>{t.deleteConfirm}</button>}
+            </div>
+          </>
+        ) : (
+          <>
+            <p className="note">{t.signInHint}</p>
+            <button type="button" className="btn btn-primary" disabled={busy} onClick={async () => {
+              setBusy(true)
+              try { await login(); say(t.synced) } catch { say(t.loginError) } finally { setBusy(false) }
+            }}>{t.signIn}</button>
+          </>
+        )}
+      </div>)}
 
       {section(t.language, choice(t.language, settings.lang, [['kk', 'Қазақша'], ['ru', 'Русский']], setLang))}
 

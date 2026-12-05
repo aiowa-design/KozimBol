@@ -1,0 +1,12 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Каждый человек видит и меняет только свой документ users/{uid}.
+    match /users/{uid} {
+      allow read, delete: if request.auth != null && request.auth.uid == uid;
+      allow create, update: if request.auth != null && request.auth.uid == uid
+        && request.resource.data.keys().hasOnly(['settings', 'places', 'updatedAt'])
+        && request.resource.data.places.size() <= 50;
+    }
+  }
+}
