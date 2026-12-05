@@ -19,9 +19,11 @@
    (мысалы, `https://kozimbol.onrender.com`). Сілтемені Render-дегі сервис бетінен тексеріңіз.
 3. `mobile` папкасында терминал ашыңыз (папканың адрес жолына `cmd` деп жазып, Enter басыңыз) және:
    ```
-   npm install @capacitor/core @capacitor/cli @capacitor/android @capacitor/haptics @capacitor-community/text-to-speech
+   npm install @capacitor/core @capacitor/cli @capacitor/android @capacitor/haptics
+   npm install @capacitor-community/text-to-speech
    npx cap add android
    ```
+   Екінші жол (телефонның өз дауысы) қате берсе, оны өткізіп жіберіңіз: қазақша дауыс бәрібір сервер арқылы жұмыс істейді.
 4. `android-plugin` папкасындағы екі файлды көшіріңіз:
    `EmergencyPlugin.java` және `MainActivity.java` →
    `android\app\src\main\java\kz\nada\kozimbol\`.
@@ -40,6 +42,8 @@
 10. Қосымшаны ашқанда камера, микрофон, орын, қоңырау және SMS рұқсаттарын беріңіз.
 
 Сайтты жаңартсаңыз (GitHub → Render), қосымшаны қайта құрастырудың қажеті жоқ, ол Render-дегі жаңа нұсқаны ашады.
+
+**Шектеу:** Google қосымша ішіндегі браузерден аккаунтқа кіруге рұқсат бермейді. Аккаунтқа кіру сайтта (Chrome/Safari) жұмыс істейді. Қосымшада кірмей-ақ қолдануға болады.
 
 ## iPhone
 

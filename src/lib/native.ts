@@ -6,16 +6,35 @@ type Plugins = {
   TextToSpeech?: { speak(o: { text: string; lang: string; rate: number }): Promise<void>; stop(): Promise<void> }
   Emergency?: { call(o: { number: string }): Promise<void>; sms(o: { number: string; text: string }): Promise<void> }
 }
-type Cap = { isNativePlatform?: () => boolean; getPlatform?: () => string; Plugins?: Plugins; registerPlugin?: (name: string) => unknown }
+type Cap = {
+  isNativePlatform?: () => boolean
+  getPlatform?: () => string
+  Plugins?: Plugins
+  registerPlugin?: (name: string) => unknown
+  // Есть в мосте Capacitor, даже когда на странице нет @capacitor/core (наш сайт открыт через server.url).
+  nativePromise?: (plugin: string, method: string, options?: unknown) => Promise<unknown>
+  PluginHeaders?: { name: string; methods: { name: string }[] }[]
+}
 
 const cap = (): Cap | undefined => (typeof window !== 'undefined' ? (window as unknown as { Capacitor?: Cap }).Capacitor : undefined)
-export const isNative = () => Boolean(cap()?.isNativePlatform?.())
+export const isNative = () => {
+  const c = cap()
+  return Boolean(c?.isNativePlatform ? c.isNativePlatform() : c?.nativePromise)
+}
 export const platform = () => cap()?.getPlatform?.() ?? 'web'
+
+/** Плагин Capacitor: готовый объект, если он есть, иначе — тонкая обёртка над мостом по списку методов. */
 export const plugin = <K extends keyof Plugins>(name: K): Plugins[K] => {
   if (!isNative()) return undefined
-  const c = cap()
-  // Разные версии Capacitor отдают плагины по-разному.
-  return c?.Plugins?.[name] ?? (c?.registerPlugin?.(name) as Plugins[K])
+  const c = cap()!
+  const ready = c.Plugins?.[name]
+  if (ready) return ready
+  const header = c.PluginHeaders?.find((h) => h.name === name)
+  if (header && c.nativePromise) {
+    const call = c.nativePromise
+    return Object.fromEntries(header.methods.map((m) => [m.name, (o?: unknown) => call(name, m.name, o ?? {})])) as Plugins[K]
+  }
+  return c.registerPlugin?.(name) as Plugins[K]
 }
 
 // ---------- Звуковые сигналы ----------
