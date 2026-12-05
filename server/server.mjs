@@ -45,8 +45,8 @@ const LENGTH = { short: 'at most 2 short sentences', long: 'at most 5 short sent
 const LEVELS = ['none', 'caution', 'danger']
 
 const TASKS = {
-  describe: 'Describe the surroundings, nearest and most important things first.',
-  front: 'What is in the centre of the frame, ahead of the user?',
+  describe: 'Describe the surroundings and the main objects, nearest and most important things first. Do not read out text, file names or screen contents; if there is text or a screen, only say so in a few words (the user can ask to read it).',
+  front: 'What is in the centre of the frame, ahead of the user? Name the objects; do not read out text or screen contents, only mention that there is text.',
   left: 'What is in the left third of the frame? If the left side is not covered, say the user should turn the camera left.',
   right: 'What is in the right third of the frame? If the right side is not covered, say the user should turn the camera right.',
   text: 'Read out all legible text and signs exactly as written, in the original language. If none is legible, say so.',
