@@ -1,0 +1,9 @@
+<!-- Осы жолдарды ios/App/App/Info.plist файлына, ең соңғы </dict> жолының ҮСТІНЕ қойыңыз -->
+<key>NSCameraUsageDescription</key>
+<string>KozimBol камера арқылы алдыңыздағыны сипаттайды.</string>
+<key>NSMicrophoneUsageDescription</key>
+<string>KozimBol дауыстық командаларыңызды тыңдайды.</string>
+<key>NSLocationWhenInUseUsageDescription</key>
+<string>KozimBol жақын жерлерді табу, бағыт көрсету және құлағанда сенімді адамға орныңызды жіберу үшін қолданады.</string>
+<key>NSMotionUsageDescription</key>
+<string>KozimBol телефонның құлағанын анықтау үшін қозғалыс датчигін қолданады.</string>
