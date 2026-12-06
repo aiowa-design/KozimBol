@@ -73,7 +73,7 @@ export function FallAlarm() {
     }
     if (phone && (await sendSms(phone, `${t.smsText}${link}`))) sent = true
     setDelivered(sent)
-    say(sent ? t.fallSent : t.fallNoContact, () => {
+    say(sent ? t.fallSent : phone ? t.fallCallNow : t.fallNoContact, () => {
       // В приложении Android звонок идёт сам; в браузере человек нажимает большую кнопку.
       if (phone && isNative()) void callNumber(phone).finally(() => setAsk112(true))
       else setAsk112(true)
@@ -105,7 +105,7 @@ export function FallAlarm() {
         </button>
       ) : (
         <>
-          <p className="panel text-xl font-bold">{delivered ? t.fallSent : t.fallNoContact}</p>
+          <p className="panel text-xl font-bold">{delivered ? t.fallSent : phone ? t.fallCallNow : t.fallNoContact}</p>
           {phone && <a className="btn btn-primary min-h-[22vh] !text-3xl" href={`tel:${phone}`}>{t.call}: {settings.phone}</a>}
           <a className="btn btn-warn min-h-[18vh] !text-3xl" href="tel:112">{t.call112}</a>
           {ask112 && <Confirm question={t.fallAsk112} onAnswer={(yes) => { if (yes) void callNumber('112'); else setState('idle') }} />}
