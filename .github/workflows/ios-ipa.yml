@@ -26,10 +26,10 @@ jobs:
           node-version: 22
 
       - name: Install Capacitor
-        run: npm install @capacitor/core @capacitor/cli @capacitor/ios @capacitor/haptics
+        run: npm install @capacitor/core@9.1.2 @capacitor/cli@9.1.2 @capacitor/ios@9.1.2 @capacitor/haptics@9.0.0
 
       - name: Create iOS project
-        run: npx cap add ios --packagemanager CocoaPods
+        run: npx cap add ios
 
       - name: Permissions in Info.plist
         run: |
