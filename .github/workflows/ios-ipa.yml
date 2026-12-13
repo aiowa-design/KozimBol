@@ -1,0 +1,82 @@
+name: iOS .ipa (unsigned, for Sideloadly)
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - "mobile/**"
+      - ".github/workflows/ios-ipa.yml"
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: macos-latest
+    timeout-minutes: 45
+    defaults:
+      run:
+        working-directory: mobile
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Install Capacitor
+        run: npm install @capacitor/core @capacitor/cli @capacitor/ios @capacitor/haptics
+
+      - name: Create iOS project
+        run: npx cap add ios
+
+      - name: Permissions in Info.plist
+        run: |
+          P=ios/App/App/Info.plist
+          add() { /usr/libexec/PlistBuddy -c "Delete :$1" "$P" 2>/dev/null || true; /usr/libexec/PlistBuddy -c "Add :$1 string $2" "$P"; }
+          add NSCameraUsageDescription "KozimBol камера арқылы алдыңыздағыны сипаттайды."
+          add NSMicrophoneUsageDescription "KozimBol дауыстық командаларыңызды тыңдайды."
+          add NSLocationWhenInUseUsageDescription "KozimBol жақын жерлерді табу, бағыт көрсету және құлағанда сенімді адамға орныңызды жіберу үшін қолданады."
+          add NSMotionUsageDescription "KozimBol телефонның құлағанын анықтау үшін қозғалыс датчигін қолданады."
+          /usr/libexec/PlistBuddy -c "Print" "$P" | grep -E "Usage|CFBundleDisplayName" || true
+
+      - name: Icon and splash
+        run: |
+          ICON=ios/App/App/Assets.xcassets/AppIcon.appiconset
+          SPL=ios/App/App/Assets.xcassets/Splash.imageset
+          [ -d "$ICON" ] && cp ios-setup/AppIcon-512@2x.png "$ICON/AppIcon-512@2x.png" || true
+          [ -d "$SPL" ] && cp ios-setup/splash-2732x2732*.png "$SPL/" || true
+          ls "$ICON" "$SPL" || true
+
+      - name: Sync
+        run: npx cap sync ios
+
+      - name: Build (no signing)
+        run: |
+          cd ios/App
+          if [ -d App.xcworkspace ]; then TARGET="-workspace App.xcworkspace"; else TARGET="-project App.xcodeproj"; fi
+          xcodebuild $TARGET -scheme App -configuration Release -sdk iphoneos \
+            -destination 'generic/platform=iOS' -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" build | tail -40
+
+      - name: Package .ipa
+        run: |
+          APP=$(find ios/App/build/Build/Products -name "App.app" -type d | head -1)
+          echo "App: $APP"
+          rm -rf Payload && mkdir Payload && cp -R "$APP" Payload/
+          zip -qry KozimBol.ipa Payload
+          ls -la KozimBol.ipa
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: KozimBol-ipa
+          path: mobile/KozimBol.ipa
+
+      - name: Publish as release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG="ios-${{ github.run_number }}"
+          gh release create "$TAG" KozimBol.ipa --title "KozimBol iOS ($TAG)" \
+            --notes "Қол қойылмаған .ipa. Windows-та Sideloadly арқылы өз Apple ID-іңізбен орнатыңыз (7 күн жұмыс істейді)." --latest
