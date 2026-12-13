@@ -23,7 +23,7 @@ jobs:
 
       - uses: actions/setup-node@v4
         with:
-          node-version: 22
+          node-version: 24
 
       - name: Install Capacitor
         run: npm install @capacitor/core@9.1.1 @capacitor/cli@9.1.1 @capacitor/ios@9.1.1 @capacitor/haptics@9.0.0
