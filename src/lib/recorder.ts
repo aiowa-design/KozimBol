@@ -2,11 +2,11 @@
 // WAV понимают все модели и браузеры, в отличие от webm/mp4, которые пишет MediaRecorder.
 import { audio } from './native.ts'
 
-export type RecordOptions = { maxMs?: number; silenceMs?: number; noSpeechMs?: number; signal?: AbortSignal }
+export type RecordOptions = { maxMs?: number; silenceMs?: number; noSpeechMs?: number; signal?: AbortSignal; requireSpeech?: boolean }
 
 export class NoSpeech extends Error {}
 
-export async function recordPhrase({ maxMs = 8000, silenceMs = 1200, noSpeechMs = 5000, signal }: RecordOptions = {}): Promise<string> {
+export async function recordPhrase({ maxMs = 8000, silenceMs = 1200, noSpeechMs = 5000, signal, requireSpeech = false }: RecordOptions = {}): Promise<string> {
   // Контекст берём до первого await: на iPhone он должен быть создан в момент касания.
   const ctx = audio()
   if (!ctx) throw new Error('no audio')
@@ -20,6 +20,7 @@ export async function recordPhrase({ maxMs = 8000, silenceMs = 1200, noSpeechMs 
     let spokeAt = 0
     let lastVoice = 0
     let noise = 0.01
+    let quiet = false
     await new Promise<void>((resolve, reject) => {
       const finish = () => resolve()
       signal?.addEventListener('abort', () => reject(new DOMException('aborted', 'AbortError')))
@@ -40,7 +41,11 @@ export async function recordPhrase({ maxMs = 8000, silenceMs = 1200, noSpeechMs 
         if (now - started > maxMs) finish()
         else if (spokeAt && now - lastVoice > silenceMs) finish()
         // Тишину не считаем ошибкой: отправляем запись, а модель сама скажет, была ли речь.
-        else if (!spokeAt && now - started > noSpeechMs) finish()
+        // В режиме диалога тишину на сервер не отправляем — это лишние запросы.
+        else if (!spokeAt && now - started > noSpeechMs) {
+          quiet = requireSpeech
+          finish()
+        }
       }
       source.connect(node)
       node.connect(ctx.destination)
@@ -48,7 +53,7 @@ export async function recordPhrase({ maxMs = 8000, silenceMs = 1200, noSpeechMs 
     node.onaudioprocess = null
     node.disconnect()
     source.disconnect()
-    if (!chunks.length) throw new NoSpeech()
+    if (quiet || !chunks.length) throw new NoSpeech()
     return toWavDataUrl(chunks, ctx.sampleRate)
   } finally {
     stream.getTracks().forEach((x) => x.stop())

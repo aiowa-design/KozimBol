@@ -24,8 +24,16 @@ export function App() {
     </a>
   )
 
+  // Голосовой режим: нажатие на любое свободное место главного экрана тоже включает прослушивание.
+  const tapAnywhere = (e: { target: EventTarget | null }) => {
+    if (!voiceMode || page !== 'home' || !settings.onboarded) return
+    if ((e.target as Element).closest('button, a, input, select, textarea, label, [role=dialog], [role=alertdialog]')) return
+    if (listening) stopListening()
+    else startListening()
+  }
+
   return (
-    <div className="mx-auto min-h-dvh max-w-xl">
+    <div className="mx-auto min-h-dvh max-w-xl" onClick={tapAnywhere}>
       <header className="sticky top-0 z-10 flex items-center justify-between gap-2 bg-bg px-3 pb-2" style={{ paddingTop: 'max(.5rem, env(safe-area-inset-top))' }}>
         {settingsOpen || (voiceMode && page !== 'home') ? (
           settingsOpen ? (

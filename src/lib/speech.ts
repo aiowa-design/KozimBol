@@ -156,12 +156,14 @@ let active: Recognition | null = null
 let recording: AbortController | null = null
 
 export type ListenError = 'unsupported' | 'denied' | 'nothing' | 'failed'
+/** requireSpeech — не отправлять запись на сервер, если речи не было (режим диалога). */
+export type ListenOptions = { requireSpeech?: boolean; noSpeechMs?: number }
 export const browserRecognition = () => Boolean(recognitionClass())
 
 /** Распознавание фразы. cloud — запись и распознавание через сервер (Gemini), одинаково на всех телефонах. */
-export function listen(lang: Lang, onText: (t: string) => void, onError: (e: ListenError) => void, onEnd: () => void, cloud = false) {
+export function listen(lang: Lang, onText: (t: string) => void, onError: (e: ListenError) => void, onEnd: () => void, cloud = false, opts: ListenOptions = {}) {
   const Cls = recognitionClass()
-  if (cloud) return listenCloud(lang, onText, onError, onEnd, Boolean(Cls))
+  if (cloud) return listenCloud(lang, onText, onError, onEnd, Boolean(Cls), opts)
   if (!Cls) {
     onError('unsupported')
     onEnd()
@@ -200,7 +202,7 @@ export function listen(lang: Lang, onText: (t: string) => void, onError: (e: Lis
   }
 }
 
-function listenCloud(lang: Lang, onText: (t: string) => void, onError: (e: ListenError) => void, onEnd: () => void, canFallback: boolean) {
+function listenCloud(lang: Lang, onText: (t: string) => void, onError: (e: ListenError) => void, onEnd: () => void, canFallback: boolean, opts: ListenOptions = {}) {
   cancelListening()
   stopSpeaking()
   const ctrl = new AbortController()
@@ -211,7 +213,7 @@ function listenCloud(lang: Lang, onText: (t: string) => void, onError: (e: Liste
     try {
       // Короткая пауза, чтобы сигнал «слушаю» не попал в запись.
       await new Promise((r) => setTimeout(r, 250))
-      const audio = await recordPhrase({ signal: ctrl.signal })
+      const audio = await recordPhrase({ signal: ctrl.signal, requireSpeech: opts.requireSpeech, noSpeechMs: opts.noSpeechMs })
       if (ctrl.signal.aborted) return
       beep('heard')
       const { text } = await transcribe(audio, lang)

@@ -2,7 +2,7 @@
 import type { PlaceKind } from './commands.ts'
 
 /** Настройки, которые переносятся между телефонами. «Падение» не переносим: оно требует разрешения датчика на каждом телефоне. */
-export const SYNCED = ['lang', 'voice', 'kkVoice', 'rate', 'size', 'theme', 'simple', 'vibration', 'phone', 'smartVoice',
+export const SYNCED = ['lang', 'voice', 'kkVoice', 'rate', 'size', 'theme', 'simple', 'vibration', 'phone', 'smartVoice', 'dialog',
   'onboarded', 'lastMode', 'userName', 'tgChatId', 'tgSig', 'tgName'] as const
 
 type Place = { id: string; kind: PlaceKind; name: string; lat: number; lon: number }

@@ -50,7 +50,7 @@ export function FallAlarm() {
     beep('alarm')
     say(t.fallAsk, () => {
       if (stateRef.current !== 'count') return
-      startListening((raw) => (parseCommand(raw).type === 'ok' ? cancel() : undefined))
+      startListening((raw) => (parseCommand(raw).type === 'ok' ? cancel() : undefined), { dialog: false })
     })
   }, [state])
 
