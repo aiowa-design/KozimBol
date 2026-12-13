@@ -29,7 +29,7 @@ jobs:
         run: npm install @capacitor/core @capacitor/cli @capacitor/ios @capacitor/haptics
 
       - name: Create iOS project
-        run: npx cap add ios
+        run: npx cap add ios --packagemanager CocoaPods
 
       - name: Permissions in Info.plist
         run: |
@@ -54,6 +54,7 @@ jobs:
 
       - name: Build (no signing)
         run: |
+          set -o pipefail
           cd ios/App
           if [ -d App.xcworkspace ]; then TARGET="-workspace App.xcworkspace"; else TARGET="-project App.xcodeproj"; fi
           xcodebuild $TARGET -scheme App -configuration Release -sdk iphoneos \
