@@ -22,6 +22,8 @@ export type Settings = {
   phone: string
   /** Распознавание речи через сервер (Gemini); иначе — браузером. */
   smartVoice: boolean
+  /** После ответа помощник ещё несколько секунд слушает следующую команду. */
+  dialog: boolean
   onboarded: boolean
   lastMode: VisionMode
   fall: boolean
@@ -41,7 +43,7 @@ export const THEMES: Theme[] = ['light', 'dark', 'yellow', 'onyellow', 'blue', '
 const THEME_BG: Record<Theme, string> = { light: '#ffffff', dark: '#121a1c', yellow: '#000000', onyellow: '#ffe600', blue: '#0b1f4a', max: '#000000' }
 
 const DEFAULTS: Settings = { lang: 'kk', voice: true, kkVoice: 'Kore', rate: 1, size: 'normal', contrast: false, theme: 'light', simple: false, vibration: true, phone: '',
-  smartVoice: true, onboarded: false, lastMode: 'front', fall: false, tgChatId: '', tgSig: '', tgName: '', userName: '' }
+  smartVoice: true, dialog: true, onboarded: false, lastMode: 'front', fall: false, tgChatId: '', tgSig: '', tgName: '', userName: '' }
 
 function load<V>(key: string, fallback: V): V {
   try {
@@ -64,6 +66,11 @@ export type Intent =
   | { type: 'find'; category: Category; route: boolean }
 
 type Confirm = (answer: boolean) => void
+
+/** Промежуточные фразы («анализирую…», «ищу…»): после них диалог не продолжается, ждём сам ответ. */
+function isStatus(text: string, tt: T) {
+  return [tt.cameraOn, tt.analyzing, tt.slowAnswer, tt.loading, tt.listening].includes(text) || text.startsWith(tt.located)
+}
 
 function useAppState() {
   const [settings, setSettings] = useState<Settings>(() => {
@@ -95,6 +102,13 @@ function useAppState() {
   settingsRef.current = settings
   const lastSpoken = useRef('')
   const confirmRef = useRef<Confirm | null>(null)
+  const pageRef = useRef(page)
+  pageRef.current = page
+  const listeningRef = useRef(false)
+  // Режим диалога: после голосовой команды первый содержательный ответ заканчивается
+  // повторным прослушиванием. Время, до которого ждём такой ответ (0 — не ждём).
+  const followUntil = useRef(0)
+  const followUp = useRef<() => void>(() => {})
 
   /** Всегда обновляет live-область; вслух говорит, только если включено сопровождение. */
   const say = useCallback((text: string, onEnd?: () => void) => {
@@ -102,7 +116,19 @@ function useAppState() {
     lastSpoken.current = text
     // При включённом голосе live-область пуста, иначе экранный диктор повторит ту же фразу.
     setAnnouncement(s.voice ? '' : text)
-    if (s.voice) speakText(text, s.lang, s.rate, s.kkVoice, onEnd)
+    let done = onEnd
+    if (s.voice && s.dialog && Date.now() < followUntil.current && !isStatus(text, dict[s.lang])) {
+      followUntil.current = 0
+      const at = pageRef.current
+      done = () => {
+        onEnd?.()
+        // Слушаем, только если пользователь остался на той же странице и никто другой уже не слушает.
+        setTimeout(() => {
+          if (pageRef.current === at && !listeningRef.current && !confirmRef.current) followUp.current()
+        }, 350)
+      }
+    }
+    if (s.voice) speakText(text, s.lang, s.rate, s.kkVoice, done)
     else if (onEnd) setTimeout(onEnd, 300)
   }, [])
 
@@ -295,32 +321,47 @@ function useAppState() {
   )
 
   const startListening = useCallback(
-    (onHeard?: (raw: string) => void) => {
+    (onHeard?: (raw: string) => void, opts: { dialog?: boolean; followUp?: boolean } = {}) => {
       const tt = dict[settingsRef.current.lang]
       setListening(true)
+      listeningRef.current = true
+      followUntil.current = 0
       vibrate(60)
       const s = settingsRef.current
       // Серверное распознавание — если оно включено и есть на сервере, или если браузер сам не умеет.
       const cloud = Boolean(serverRef.current?.stt) && (s.smartVoice || !browserRecognition())
       listen(
         s.lang,
-        (raw) => (onHeard ? onHeard(raw) : void handleText(raw)),
-        (err) => say(err === 'unsupported' ? tt.micUnsupported : err === 'denied' ? tt.micDenied : err === 'failed' ? tt.micFailed : tt.notHeard),
-        () => setListening(false),
+        (raw) => {
+          // Ответ на эту команду закончится новым прослушиванием (если режим диалога включён).
+          if (s.dialog && opts.dialog !== false) followUntil.current = Date.now() + 20000
+          return onHeard ? onHeard(raw) : void handleText(raw)
+        },
+        // В диалоге тишина — просто конец разговора, без сообщений об ошибке.
+        (err) => opts.followUp ? undefined : say(err === 'unsupported' ? tt.micUnsupported : err === 'denied' ? tt.micDenied : err === 'failed' ? tt.micFailed : tt.notHeard),
+        () => {
+          listeningRef.current = false
+          setListening(false)
+        },
         cloud,
+        opts.followUp ? { requireSpeech: true, noSpeechMs: 6000 } : {},
       )
     },
     [handleText, say, vibrate],
   )
+  followUp.current = () => startListening(undefined, { followUp: true })
 
   const stopListening = useCallback(() => {
+    followUntil.current = 0
     cancelListening()
+    listeningRef.current = false
     setListening(false)
   }, [])
 
   useEffect(() => {
     const onHash = () => {
       cancelListening()
+      listeningRef.current = false
       setListening(false)
       setPage(pageFromHash())
     }

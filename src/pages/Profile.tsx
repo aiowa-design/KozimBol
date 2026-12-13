@@ -78,6 +78,8 @@ export function Profile() {
           <Toggle label={t.smartVoice} value={settings.smartVoice} onChange={(smartVoice) => change({ smartVoice })} />
           <p className="note px-4 pb-3">{t.smartVoiceHint}</p>
         </>}
+        <Toggle label={t.dialog} value={settings.dialog} onChange={(dialog) => change({ dialog })} />
+        <p className="note px-4 pb-3">{t.dialogHint}</p>
       </>)}
 
       {section(t.display, <>
