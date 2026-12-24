@@ -6,11 +6,32 @@ export type RecordOptions = { maxMs?: number; silenceMs?: number; noSpeechMs?: n
 
 export class NoSpeech extends Error {}
 
+type SessionType = 'playback' | 'play-and-record' | 'auto'
+/** iPhone (Safari 16.4+): после микрофона звук остаётся в «режиме звонка» и уходит в тихий
+ *  разговорный динамик, а не на громкий динамик, HDMI или AirPlay. Явно переключаем режим. */
+let recording = 0
+export function setAudioSession(type: SessionType) {
+  if (type === 'playback' && recording > 0) return // идёт запись — не отбираем микрофон
+  try {
+    const s = (navigator as unknown as { audioSession?: { type: SessionType } }).audioSession
+    if (s && s.type !== type) s.type = type
+  } catch {}
+}
+
 export async function recordPhrase({ maxMs = 8000, silenceMs = 1200, noSpeechMs = 5000, signal, requireSpeech = false }: RecordOptions = {}): Promise<string> {
   // Контекст берём до первого await: на iPhone он должен быть создан в момент касания.
   const ctx = audio()
   if (!ctx) throw new Error('no audio')
-  const stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, channelCount: 1 } })
+  setAudioSession('play-and-record')
+  recording++
+  let stream: MediaStream
+  try {
+    stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, channelCount: 1 } })
+  } catch (e) {
+    recording--
+    setAudioSession('playback')
+    throw e
+  }
   if (ctx.state !== 'running') await ctx.resume().catch(() => {})
   try {
     const source = ctx.createMediaStreamSource(stream)
@@ -57,6 +78,9 @@ export async function recordPhrase({ maxMs = 8000, silenceMs = 1200, noSpeechMs 
     return toWavDataUrl(chunks, ctx.sampleRate)
   } finally {
     stream.getTracks().forEach((x) => x.stop())
+    recording--
+    // Микрофон выключен — возвращаем обычное воспроизведение через громкий динамик / экран.
+    setAudioSession('playback')
   }
 }
 

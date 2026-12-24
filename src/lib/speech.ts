@@ -1,7 +1,7 @@
 import type { Lang } from '../i18n.ts'
 import { transcribe } from './api.ts'
 import { audio, beep, plugin } from './native.ts'
-import { NoSpeech, recordPhrase } from './recorder.ts'
+import { NoSpeech, recordPhrase, setAudioSession } from './recorder.ts'
 
 const synth = () => (typeof window !== 'undefined' && 'speechSynthesis' in window ? window.speechSynthesis : null)
 
@@ -126,6 +126,7 @@ export function forSpeech(text: string): string {
 export function speakText(raw: string, lang: Lang, rate: number, voice: string, onEnd?: () => void) {
   const text = forSpeech(raw)
   stopSpeaking()
+  setAudioSession('playback')
   const mine = token
   if (lang !== 'kk' || voice === 'device' || !navigator.onLine || Date.now() < cloudPausedUntil) {
     return speakOnDevice(text, lang, rate, onEnd)
