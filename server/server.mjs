@@ -105,7 +105,7 @@ async function gemini(system, content, { json = false, allowEmpty = false } = {}
   })
   if (!res.ok) {
     console.error('AI error', res.status, (await res.text()).slice(0, 300))
-    throw new HttpError(502, 'ai_error')
+    throw res.status === 429 ? new HttpError(429, 'ai_quota') : new HttpError(502, 'ai_error')
   }
   const text = (await res.json()).candidates?.[0]?.content?.parts?.filter((p) => !p.thought && p.text).map((p) => p.text).join(' ').trim()
   if (!text && !allowEmpty) throw new HttpError(502, 'empty_answer')
@@ -151,6 +151,12 @@ export function splitLevel(raw) {
   const m = /^\s*LEVEL\s*:\s*(none|caution|danger)\b[\s.:-]*/i.exec(raw)
   if (!m) return { danger: 'none', text: raw.trim() }
   return { danger: m[1].toLowerCase(), text: raw.slice(m[0].length).trim() }
+}
+
+// На тишине и шуме модель пишет пометки вроде «<noise>» — это не слова пользователя.
+export function cleanTranscript(raw) {
+  const text = raw.replace(/<[^>]*>|\[[^\]]*\]/g, ' ').replace(/\s+/g, ' ').trim()
+  return /[\p{L}\p{N}]/u.test(text) ? text : ''
 }
 
 const PLACE_KINDS = ['home', 'work', 'clinic', 'custom']
@@ -207,7 +213,7 @@ const API = {
     })
     if (!res.ok) {
       console.error('TTS error', res.status, (await res.text()).slice(0, 300))
-      throw new HttpError(502, 'tts_error')
+      throw res.status === 429 ? new HttpError(429, 'tts_quota') : new HttpError(502, 'tts_error')
     }
     const audio = (await res.json()).candidates?.[0]?.content?.parts?.find((p) => p.inlineData)?.inlineData
     if (!audio?.data) throw new HttpError(502, 'empty_audio')
@@ -232,13 +238,14 @@ const API = {
     const match = /^data:(audio\/(?:wav|webm|ogg|mp4|mpeg|aac));base64,([A-Za-z0-9+/=]+)$/.exec(audio ?? '')
     if (!match || !Object.hasOwn(LANG, lang)) throw new HttpError(400, 'bad request')
     if (!GEMINI_KEY) throw new HttpError(503, 'not_configured')
-    return gemini(
+    const { text } = await gemini(
       `Transcribe the speech in the audio exactly as spoken. The speaker uses Kazakh or Russian, most likely ${LANG[lang]}.
 Write Kazakh in Kazakh Cyrillic letters (ә, ғ, қ, ң, ө, ұ, ү, һ, і). Output only the transcript, no quotes, no comments.
 If there is no clear speech, output nothing.`,
       [{ type: 'audio', source: { media_type: match[1], data: match[2] } }, { type: 'text', text: 'Transcript:' }],
       { allowEmpty: true },
     )
+    return { text: cleanTranscript(text) }
   },
   async intent({ text, lang, places }) {
     if (typeof text !== 'string' || !text.trim() || text.length > 500 || !Object.hasOwn(LANG, lang)) throw new HttpError(400, 'bad request')

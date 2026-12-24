@@ -1,8 +1,11 @@
 // Запись одной фразы с микрофона в WAV 16 кГц. Запись останавливается сама после паузы в речи.
 // WAV понимают все модели и браузеры, в отличие от webm/mp4, которые пишет MediaRecorder.
 import { audio } from './native.ts'
+import { createVad } from './vad.ts'
 
-export type RecordOptions = { maxMs?: number; silenceMs?: number; noSpeechMs?: number; signal?: AbortSignal; requireSpeech?: boolean }
+export type RecordOptions = { maxMs?: number; silenceMs?: number; noSpeechMs?: number; signal?: AbortSignal; requireSpeech?: boolean
+  /** Микрофон открыт: можно подать сигнал «говорите». Запись начнётся после него. */
+  onReady?: () => Promise<void> | void }
 
 export class NoSpeech extends Error {}
 
@@ -18,7 +21,7 @@ export function setAudioSession(type: SessionType) {
   } catch {}
 }
 
-export async function recordPhrase({ maxMs = 8000, silenceMs = 1200, noSpeechMs = 5000, signal, requireSpeech = false }: RecordOptions = {}): Promise<string> {
+export async function recordPhrase({ maxMs = 15000, silenceMs = 1400, noSpeechMs = 6000, signal, requireSpeech = false, onReady }: RecordOptions = {}): Promise<string> {
   // Контекст берём до первого await: на iPhone он должен быть создан в момент касания.
   const ctx = audio()
   if (!ctx) throw new Error('no audio')
@@ -34,13 +37,13 @@ export async function recordPhrase({ maxMs = 8000, silenceMs = 1200, noSpeechMs 
   }
   if (ctx.state !== 'running') await ctx.resume().catch(() => {})
   try {
+    await onReady?.()
+    if (signal?.aborted) throw new DOMException('aborted', 'AbortError')
     const source = ctx.createMediaStreamSource(stream)
     const node = ctx.createScriptProcessor(4096, 1, 1)
     const chunks: Float32Array[] = []
     const started = performance.now()
-    let spokeAt = 0
-    let lastVoice = 0
-    let noise = 0.01
+    const vad = createVad()
     let quiet = false
     await new Promise<void>((resolve, reject) => {
       const finish = () => resolve()
@@ -52,18 +55,12 @@ export async function recordPhrase({ maxMs = 8000, silenceMs = 1200, noSpeechMs 
         for (const v of data) sum += v * v
         const rms = Math.sqrt(sum / data.length)
         const now = performance.now()
-        // Порог речи подстраивается под фоновый шум первых долей секунды.
-        if (now - started < 300) noise = Math.max(noise, rms * 1.5)
-        // На iPhone уровень микрофона тише, поэтому порог низкий и подстраивается под шум.
-        if (rms > Math.max(0.008, noise * 2.5)) {
-          lastVoice = now
-          spokeAt ||= now
-        }
+        vad.push(rms, now)
         if (now - started > maxMs) finish()
-        else if (spokeAt && now - lastVoice > silenceMs) finish()
+        else if (vad.spoke && now - vad.lastVoice > silenceMs) finish()
         // Тишину не считаем ошибкой: отправляем запись, а модель сама скажет, была ли речь.
         // В режиме диалога тишину на сервер не отправляем — это лишние запросы.
-        else if (!spokeAt && now - started > noSpeechMs) {
+        else if (!vad.spoke && now - started > noSpeechMs && now - vad.lastVoice > silenceMs) {
           quiet = requireSpeech
           finish()
         }

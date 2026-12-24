@@ -2,7 +2,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 
 process.env.NODE_ENV = 'test'
-const { splitLevel, cleanCommand } = await import('../server/server.mjs')
+const { splitLevel, cleanCommand, cleanTranscript } = await import('../server/server.mjs')
 
 test('уровень опасности отделяется от текста', () => {
   assert.deepEqual(splitLevel('LEVEL:danger\nАлдыңызда шұңқыр.'), { danger: 'danger', text: 'Алдыңызда шұңқыр.' })
@@ -19,4 +19,10 @@ test('команды модели — только из белого списк�
   assert.deepEqual(cleanCommand({ type: 'goPlace', name: 'Үй' }, ['Үй']), { type: 'goPlace', name: 'Үй' })
   assert.equal(cleanCommand({ type: 'eval', code: 'x' }, []), null)
   assert.deepEqual(cleanCommand({ type: 'stop', extra: 1 }, []), { type: 'stop' })
+})
+
+test('пометки шума не считаются словами пользователя', () => {
+  assert.equal(cleanTranscript('<noise>'), '')
+  assert.equal(cleanTranscript('[музыка] ...'), '')
+  assert.equal(cleanTranscript('<noise> Алдымда не бар?'), 'Алдымда не бар?')
 })

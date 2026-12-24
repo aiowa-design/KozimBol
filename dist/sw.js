@@ -1,6 +1,6 @@
 // Кэшируется только оболочка приложения. Ответы AI, маршруты и тайлы карты не кэшируются,
 // чтобы пользователь не услышал устаревшие сведения.
-const CACHE = 'kozimbol-v9'
+const CACHE = 'kozimbol-v10'
 
 self.addEventListener('install', (event) => {
   event.waitUntil(
