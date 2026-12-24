@@ -22,6 +22,15 @@ const GEMINI_URL = process.env.GEMINI_URL || 'https://generativelanguage.googlea
 const TTS_MODEL = process.env.TTS_MODEL || 'gemini-3.8-flash-lite-tts'
 const VOICES = ['Kore', 'Aoede', 'Charon', 'Puck']
 const audioCache = new Map() // повторяющиеся фразы не тратят квоту
+// Необязательные провайдеры с большими бесплатными лимитами. Без ключей всё идёт через Gemini;
+// при их ошибке тоже автоматически возвращаемся к Gemini.
+const GROQ_KEY = process.env.GROQ_API_KEY
+const GROQ_URL = process.env.GROQ_URL || 'https://api.groq.com/openai/v1'
+const GROQ_STT_MODEL = process.env.GROQ_STT_MODEL || 'whisper-large-v3'
+const AZURE_KEY = process.env.AZURE_SPEECH_KEY
+const AZURE_REGION = process.env.AZURE_SPEECH_REGION
+const AZURE_URL = process.env.AZURE_TTS_URL || (AZURE_REGION ? `https://${AZURE_REGION}.tts.speech.microsoft.com/cognitiveservices/v1` : '')
+const AZURE_VOICE = { Kore: 'kk-KZ-AigulNeural', Aoede: 'kk-KZ-AigulNeural', Charon: 'kk-KZ-DauletNeural', Puck: 'kk-KZ-DauletNeural' }
 const TG_TOKEN = process.env.TELEGRAM_BOT_TOKEN
 const TG_URL = process.env.TELEGRAM_URL || 'https://api.telegram.org'
 const ROUTING_URL = process.env.ROUTING_URL || 'https://routing.openstreetmap.de/routed-foot/route/v1/foot'
@@ -196,12 +205,61 @@ async function telegram(method, body) {
 }
 let botName = null
 
+const xml = (s) => s.replace(/[<>&'"]/g, (c) => ({ '<': '&lt;', '>': '&gt;', '&': '&amp;', "'": '&apos;', '"': '&quot;' })[c])
+
+async function azureTts(text, voice) {
+  const res = await fetch(AZURE_URL, {
+    method: 'POST',
+    headers: {
+      'Ocp-Apim-Subscription-Key': AZURE_KEY,
+      'content-type': 'application/ssml+xml',
+      'X-Microsoft-OutputFormat': 'riff-24khz-16bit-mono-pcm',
+      'user-agent': 'KozimBol',
+    },
+    body: `<speak version="1.0" xml:lang="kk-KZ"><voice name="${voice}">${xml(text)}</voice></speak>`,
+    signal: AbortSignal.timeout(15000),
+  })
+  if (!res.ok) throw new Error(`HTTP ${res.status} ${(await res.text()).slice(0, 200)}`)
+  const buf = Buffer.from(await res.arrayBuffer())
+  if (buf.length < 100) throw new Error('empty audio')
+  return buf.toString('base64')
+}
+
+async function groqStt(mime, data, lang) {
+  const form = new FormData()
+  const ext = mime.split('/')[1]
+  form.append('file', new Blob([Buffer.from(data, 'base64')], { type: mime }), `speech.${ext}`)
+  form.append('model', GROQ_STT_MODEL)
+  form.append('language', lang === 'ru' ? 'ru' : 'kk')
+  form.append('response_format', 'json')
+  form.append('temperature', '0')
+  const res = await fetch(`${GROQ_URL}/audio/transcriptions`, {
+    method: 'POST', headers: { authorization: `Bearer ${GROQ_KEY}` }, body: form, signal: AbortSignal.timeout(15000),
+  })
+  if (!res.ok) throw new Error(`HTTP ${res.status} ${(await res.text()).slice(0, 200)}`)
+  const text = String((await res.json()).text ?? '').trim()
+  // Whisper на тишине иногда «придумывает» титры — такие фразы считаем пустыми.
+  if (/субтитр|продолжение следует|редактор субтитров|спасибо за просмотр|amara\.org/i.test(text)) return ''
+  return text
+}
+
 const API = {
   async tts({ text, voice }) {
     if (typeof text !== 'string' || !text.trim() || text.length > 900 || !VOICES.includes(voice)) throw new HttpError(400, 'bad request')
-    if (!GEMINI_KEY) throw new HttpError(503, 'not_configured')
+    if (!GEMINI_KEY && !(AZURE_KEY && AZURE_URL)) throw new HttpError(503, 'not_configured')
     const key = `${voice}|${text}`
     if (audioCache.has(key)) return audioCache.get(key)
+    if (AZURE_KEY && AZURE_URL) {
+      try {
+        const out = { audio: await azureTts(text, AZURE_VOICE[voice]) }
+        if (audioCache.size >= 150) audioCache.delete(audioCache.keys().next().value)
+        audioCache.set(key, out)
+        return out
+      } catch (e) {
+        console.error('Azure TTS error', e.message)
+        if (!GEMINI_KEY) throw new HttpError(502, 'tts_error')
+      }
+    }
     const res = await fetch(`${GEMINI_URL}/${TTS_MODEL}:generateContent`, {
       method: 'POST',
       headers: { 'content-type': 'application/json', 'x-goog-api-key': GEMINI_KEY },
@@ -237,7 +295,15 @@ const API = {
   async stt({ audio, lang }) {
     const match = /^data:(audio\/(?:wav|webm|ogg|mp4|mpeg|aac));base64,([A-Za-z0-9+/=]+)$/.exec(audio ?? '')
     if (!match || !Object.hasOwn(LANG, lang)) throw new HttpError(400, 'bad request')
-    if (!GEMINI_KEY) throw new HttpError(503, 'not_configured')
+    if (!GEMINI_KEY && !GROQ_KEY) throw new HttpError(503, 'not_configured')
+    if (GROQ_KEY) {
+      try {
+        return { text: cleanTranscript(await groqStt(match[1], match[2], lang)) }
+      } catch (e) {
+        console.error('Groq STT error', e.message)
+        if (!GEMINI_KEY) throw new HttpError(502, 'stt_error')
+      }
+    }
     const { text } = await gemini(
       `Transcribe the speech in the audio exactly as spoken. The speaker uses Kazakh or Russian, most likely ${LANG[lang]}.
 Write Kazakh in Kazakh Cyrillic letters (ә, ғ, қ, ң, ө, ұ, ү, һ, і). Output only the transcript, no quotes, no comments.
@@ -341,7 +407,7 @@ function send(res, status, body, type = 'application/json') {
 export const server = createServer(async (req, res) => {
   try {
     const path = decodeURIComponent(new URL(req.url, 'http://x').pathname)
-    if (path === '/api/health') return send(res, 200, { ok: true, ai: Boolean(KEY || GEMINI_KEY), stt: Boolean(GEMINI_KEY), telegram: Boolean(TG_TOKEN) })
+    if (path === '/api/health') return send(res, 200, { ok: true, ai: Boolean(KEY || GEMINI_KEY), stt: Boolean(GEMINI_KEY || GROQ_KEY), telegram: Boolean(TG_TOKEN) })
     if (path.startsWith('/api/')) {
       const name = path.slice(5)
       if (req.method !== 'POST' || !Object.hasOwn(API, name)) throw new HttpError(404, 'not found')
