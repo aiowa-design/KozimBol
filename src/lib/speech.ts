@@ -1,5 +1,5 @@
 import type { Lang } from '../i18n.ts'
-import { transcribe } from './api.ts'
+import { HttpStatus, transcribe } from './api.ts'
 import { audio, beep, plugin } from './native.ts'
 import { NoSpeech, recordPhrase, setAudioSession } from './recorder.ts'
 
@@ -21,6 +21,7 @@ const approximate = (s: string) =>
 let token = 0
 let player: HTMLAudioElement | null = null
 let cloudPausedUntil = 0
+let sttPausedUntil = 0
 const cache = new Map<string, string>()
 const SILENCE = 'data:audio/wav;base64,UklGRiYAAABXQVZFZm10IBAAAAABAAEAQB8AAIA+AAACABAAZGF0YQIAAAAAAA=='
 
@@ -67,13 +68,13 @@ async function requestTts(text: string, voice: string): Promise<string> {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
     body: JSON.stringify({ text, voice }),
-    signal: AbortSignal.timeout(15000),
+    signal: AbortSignal.timeout(8000),
   })
-  if (!res.ok) throw new Error(`TTS ${res.status}`)
+  if (!res.ok) throw new HttpStatus(res.status)
   return `data:audio/wav;base64,${((await res.json()) as { audio: string }).audio}`
 }
 
-async function cloudAudio(text: string, voice: string, retry = true): Promise<string> {
+async function cloudAudio(text: string, voice: string): Promise<string> {
   const key = `${voice}|${text}`
   const hit = cache.get(key) ?? (await fromStore(voice, text))
   let url = hit
@@ -81,9 +82,10 @@ async function cloudAudio(text: string, voice: string, retry = true): Promise<st
     try {
       url = await requestTts(text, voice)
     } catch (e) {
-      if (!retry) throw e
-      // Один повтор: сбой сети или минутный лимит часто проходят через секунду.
-      await new Promise((r) => setTimeout(r, 1200))
+      // Повторяем только обрыв сети. При лимите, ошибке сервера или долгом ожидании сразу
+      // говорим голосом телефона: незрячий человек не должен ждать в тишине.
+      if (!(e instanceof TypeError)) throw e
+      await new Promise((r) => setTimeout(r, 500))
       url = await requestTts(text, voice)
     }
     void toStore(voice, text, url)
@@ -91,22 +93,6 @@ async function cloudAudio(text: string, voice: string, retry = true): Promise<st
   if (cache.size >= 60) cache.delete(cache.keys().next().value!)
   cache.set(key, url)
   return url
-}
-
-/** Заранее и медленно озвучивает частые фразы, чтобы они потом звучали без сети. */
-export async function prefetchSpeech(phrases: string[], voice: string) {
-  if (voice === 'device' || typeof caches === 'undefined') return
-  for (const raw of phrases) {
-    const text = forSpeech(raw)
-    if (cache.has(`${voice}|${text}`) || (await fromStore(voice, text))) continue
-    if (!navigator.onLine || Date.now() < cloudPausedUntil) return
-    try {
-      await cloudAudio(text, voice, false)
-    } catch {
-      return // лимит или сеть — попробуем при следующем запуске
-    }
-    await new Promise((r) => setTimeout(r, 15000))
-  }
 }
 
 /** Казахская речь — через серверный синтез; если он недоступен, голосом устройства. */
@@ -135,10 +121,10 @@ export function speakText(raw: string, lang: Lang, rate: number, voice: string, 
     let url: string
     try {
       url = await cloudAudio(text, voice)
-    } catch {
+    } catch (e) {
+      // Лимит обычно дневной — не пробуем 10 минут; при других сбоях — полминуты.
+      cloudPausedUntil = Date.now() + (e instanceof HttpStatus && e.status === 429 ? 600000 : 30000)
       if (mine !== token) return
-      // Квота или сеть: полминуты не пробуем снова, чтобы подсказки не задерживались.
-      cloudPausedUntil = Date.now() + 30000
       return speakOnDevice(text, lang, rate, onEnd)
     }
     if (mine !== token) return
@@ -214,7 +200,7 @@ export const browserRecognition = () => Boolean(recognitionClass())
 /** Распознавание фразы. cloud — запись и распознавание через сервер (Gemini), одинаково на всех телефонах. */
 export function listen(lang: Lang, onText: (t: string) => void, onError: (e: ListenError) => void, onEnd: () => void, cloud = false, opts: ListenOptions = {}) {
   const Cls = recognitionClass()
-  if (cloud) return listenCloud(lang, onText, onError, onEnd, Boolean(Cls), opts)
+  if (cloud && (!Cls || Date.now() >= sttPausedUntil)) return listenCloud(lang, onText, onError, onEnd, Boolean(Cls), opts)
   if (!Cls) {
     onError('unsupported')
     onEnd()
@@ -253,21 +239,37 @@ export function listen(lang: Lang, onText: (t: string) => void, onError: (e: Lis
   }
 }
 
+/** Запись уже есть, поэтому при коротком сбое отправляем её ещё раз, а не просим повторить. */
+async function transcribeWithRetry(audio: string, lang: Lang) {
+  try {
+    return await transcribe(audio, lang)
+  } catch (e) {
+    if (!(e instanceof TypeError || (e instanceof HttpStatus && e.status >= 500))) throw e
+    await new Promise((r) => setTimeout(r, 700))
+    return transcribe(audio, lang)
+  }
+}
+
 function listenCloud(lang: Lang, onText: (t: string) => void, onError: (e: ListenError) => void, onEnd: () => void, canFallback: boolean, opts: ListenOptions = {}) {
   cancelListening()
   stopSpeaking()
   const ctrl = new AbortController()
   recording = ctrl
   audio() // будим звук в момент касания (iPhone)
-  beep('listen')
   void (async () => {
     try {
-      // Короткая пауза, чтобы сигнал «слушаю» не попал в запись.
-      await new Promise((r) => setTimeout(r, 250))
-      const audio = await recordPhrase({ signal: ctrl.signal, requireSpeech: opts.requireSpeech, noSpeechMs: opts.noSpeechMs })
+      const audio = await recordPhrase({
+        // Сигнал «слушаю» — только когда микрофон уже открыт, иначе первые слова теряются.
+        // Пауза нужна, чтобы сам сигнал не попал в запись.
+        onReady: async () => {
+          if (ctrl.signal.aborted) return
+          beep('listen')
+          await new Promise((r) => setTimeout(r, 280))
+        },
+        signal: ctrl.signal, requireSpeech: opts.requireSpeech, noSpeechMs: opts.noSpeechMs })
       if (ctrl.signal.aborted) return
       beep('heard')
-      const { text } = await transcribe(audio, lang)
+      const { text } = await transcribeWithRetry(audio, lang)
       if (ctrl.signal.aborted) return
       if (text.trim()) onText(text.trim())
       else onError('nothing')
@@ -277,11 +279,11 @@ function listenCloud(lang: Lang, onText: (t: string) => void, onError: (e: Liste
       if (name === 'NotAllowedError' || name === 'SecurityError') onError('denied')
       else if (e instanceof NoSpeech) onError('nothing')
       else if (name === 'NotFoundError') onError('unsupported')
-      else if (canFallback) {
-        // Сервер недоступен — пробуем распознавание браузера.
-        recording = null
-        return listen(lang, onText, onError, onEnd, false)
-      } else onError('failed')
+      else {
+        // Сказанное уже потеряно: просим повторить, а следующую фразу распознаёт сам браузер.
+        if (canFallback) sttPausedUntil = Date.now() + 30000
+        onError('failed')
+      }
     } finally {
       if (recording === ctrl) {
         recording = null

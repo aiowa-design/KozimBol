@@ -33,8 +33,8 @@ export function Onboarding() {
   const ask = () => {
     setStep('ask')
     say(t.askMode, () => {
-      // Молчание 10 секунд — включаем голосовой режим: так человек точно услышит подсказки.
-      timer.current = window.setTimeout(() => chooseMode('voice'), 10000)
+      // Молчание 15 секунд — включаем голосовой режим: так человек точно услышит подсказки.
+      timer.current = window.setTimeout(() => chooseMode('voice'), 15000)
       hear((text) => chooseMode(parseModeAnswer(text) ?? 'voice'), () => chooseMode('voice'))
     })
   }

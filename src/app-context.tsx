@@ -1,7 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { dict, type Lang, type T } from './i18n.ts'
 import { parseCommand, type Category, type Command, type Page, type PlaceKind, type VisionMode } from './lib/commands.ts'
-import { browserRecognition, cancelListening, hasKazakhVoice, listen, prefetchSpeech, speakText, stopSpeaking, voicesLoaded } from './lib/speech.ts'
+import { browserRecognition, cancelListening, hasKazakhVoice, listen, speakText, stopSpeaking, voicesLoaded } from './lib/speech.ts'
 import { health, NotConfigured, understand, type Health } from './lib/api.ts'
 import { currentPosition, DEMO_CENTER, type Point } from './lib/geo.ts'
 import { vibratePattern } from './lib/native.ts'
@@ -308,7 +308,7 @@ function useAppState() {
             if (res.command) return run(res.command, raw, reply, true)
             reply(res.answer || tt.notUnderstood)
           } catch (e) {
-            reply(e instanceof NotConfigured || navigator.onLine ? tt.notUnderstood : tt.offline)
+            reply(!navigator.onLine ? tt.offline : e instanceof NotConfigured ? tt.notUnderstood : tt.serverBusy)
           }
       }
     },
@@ -387,15 +387,6 @@ function useAppState() {
       window.removeEventListener('offline', onOffline)
     }
   }, [say])
-
-  // Частые казахские фразы заранее озвучиваем и сохраняем на телефоне (медленно, по одной).
-  useEffect(() => {
-    if (!server?.ai || settings.lang !== 'kk' || !settings.voice || settings.kkVoice === 'device') return
-    const tt = dict.kk
-    const t = setTimeout(() => void prefetchSpeech([tt.ready, tt.notHeard, tt.micFailed, tt.cameraOn, tt.analyzing, tt.loading,
-      tt.arrived, tt.offRoute, tt.fallAsk, tt.fallCancelled, tt.slowAnswer, tt.notUnderstood, tt.offline], settings.kkVoice), 8000)
-    return () => clearTimeout(t)
-  }, [server, settings.lang, settings.voice, settings.kkVoice])
 
   // Изменения настроек и мест сохраняются в аккаунт с небольшой задержкой.
   const syncedJson = JSON.stringify(pickSynced(settings))
