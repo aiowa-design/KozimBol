@@ -42,21 +42,71 @@ export function stopSpeaking() {
   void plugin('TextToSpeech')?.stop().catch(() => {})
 }
 
-async function cloudAudio(text: string, voice: string): Promise<string> {
-  const key = `${voice}|${text}`
-  const hit = cache.get(key)
-  if (hit) return hit
+// Озвученные фразы храним и в памяти, и в постоянном кэше телефона: повторная фраза
+// звучит сразу, без интернета и без расхода лимита Gemini.
+const TTS_STORE = 'kozimbol-tts-v1'
+const storeKey = (voice: string, text: string) => `/__tts/${encodeURIComponent(voice)}/${encodeURIComponent(text)}`
+
+async function fromStore(voice: string, text: string): Promise<string | null> {
+  try {
+    const res = await (await caches.open(TTS_STORE)).match(storeKey(voice, text))
+    return res ? await res.text() : null
+  } catch {
+    return null
+  }
+}
+
+async function toStore(voice: string, text: string, url: string) {
+  try {
+    await (await caches.open(TTS_STORE)).put(storeKey(voice, text), new Response(url))
+  } catch {}
+}
+
+async function requestTts(text: string, voice: string): Promise<string> {
   const res = await fetch('/api/tts', {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
     body: JSON.stringify({ text, voice }),
-    signal: AbortSignal.timeout(9000),
+    signal: AbortSignal.timeout(15000),
   })
   if (!res.ok) throw new Error(`TTS ${res.status}`)
-  const url = `data:audio/wav;base64,${((await res.json()) as { audio: string }).audio}`
+  return `data:audio/wav;base64,${((await res.json()) as { audio: string }).audio}`
+}
+
+async function cloudAudio(text: string, voice: string, retry = true): Promise<string> {
+  const key = `${voice}|${text}`
+  const hit = cache.get(key) ?? (await fromStore(voice, text))
+  let url = hit
+  if (!url) {
+    try {
+      url = await requestTts(text, voice)
+    } catch (e) {
+      if (!retry) throw e
+      // Один повтор: сбой сети или минутный лимит часто проходят через секунду.
+      await new Promise((r) => setTimeout(r, 1200))
+      url = await requestTts(text, voice)
+    }
+    void toStore(voice, text, url)
+  }
   if (cache.size >= 60) cache.delete(cache.keys().next().value!)
   cache.set(key, url)
   return url
+}
+
+/** Заранее и медленно озвучивает частые фразы, чтобы они потом звучали без сети. */
+export async function prefetchSpeech(phrases: string[], voice: string) {
+  if (voice === 'device' || typeof caches === 'undefined') return
+  for (const raw of phrases) {
+    const text = forSpeech(raw)
+    if (cache.has(`${voice}|${text}`) || (await fromStore(voice, text))) continue
+    if (!navigator.onLine || Date.now() < cloudPausedUntil) return
+    try {
+      await cloudAudio(text, voice, false)
+    } catch {
+      return // лимит или сеть — попробуем при следующем запуске
+    }
+    await new Promise((r) => setTimeout(r, 15000))
+  }
 }
 
 /** Казахская речь — через серверный синтез; если он недоступен, голосом устройства. */
@@ -86,8 +136,8 @@ export function speakText(raw: string, lang: Lang, rate: number, voice: string, 
       url = await cloudAudio(text, voice)
     } catch {
       if (mine !== token) return
-      // Квота или сеть: минуту не пробуем снова, чтобы подсказки не задерживались.
-      cloudPausedUntil = Date.now() + 60000
+      // Квота или сеть: полминуты не пробуем снова, чтобы подсказки не задерживались.
+      cloudPausedUntil = Date.now() + 30000
       return speakOnDevice(text, lang, rate, onEnd)
     }
     if (mine !== token) return
