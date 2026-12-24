@@ -1,6 +1,6 @@
 // Кэшируется только оболочка приложения. Ответы AI, маршруты и тайлы карты не кэшируются,
 // чтобы пользователь не услышал устаревшие сведения.
-const CACHE = 'kozimbol-v7'
+const CACHE = 'kozimbol-v8'
 
 self.addEventListener('install', (event) => {
   event.waitUntil(
@@ -19,7 +19,8 @@ self.addEventListener('install', (event) => {
 self.addEventListener('activate', (event) => {
   event.waitUntil(
     (async () => {
-      for (const key of await caches.keys()) if (key !== CACHE) await caches.delete(key)
+      // Кэш озвученных фраз (kozimbol-tts-*) не трогаем: он нужен между обновлениями.
+      for (const key of await caches.keys()) if (key !== CACHE && !key.startsWith('kozimbol-tts')) await caches.delete(key)
       await self.clients.claim()
     })(),
   )
